@@ -10,6 +10,7 @@
 #include <time.h>
 #include <libcdvd.h>
 #include "ground_texture.h"
+#include "dialogue_text.h"
 
 typedef struct { float x,y,z; } V;
 typedef struct { float x,y; } P;
@@ -209,6 +210,53 @@ static void character(float x,float z) {
     cube(x+f*.25f,.98f+bob,z+g*.25f,.12f,.10f,.12f,
          color(246,204,157),color(192,146,106),color(227,176,130));
 }
+/* A wandering guide in the first level. Dialogue is baked from UTF-8 data. */
+static float npc_x=2.5f, npc_z=-1.0f;
+static int npc_near=0, dialogue_open=0, dialogue_choice=0, dialogue_reply=0;
+static void npc_update(void) {
+    npc_z=-1.0f+1.5f*sinf(frame_no*.012f);
+    npc_near=level==1 && (px-npc_x)*(px-npc_x)+(pz-npc_z)*(pz-npc_z)<1.5f;
+}
+static void npc_draw(float x,float z) {
+    /* Reuse the four-direction rig; restore player state immediately. */
+    int old_facing=facing, old_moving=moving;
+    facing=cosf(frame_no*.012f)>0 ? 0 : 2;
+    moving=!dialogue_open;
+    character(x,z);
+    cube(x,1.34f,z,.68f,.12f,.65f,color(218,183,105),color(157,112,61),color(191,145,77));
+    facing=old_facing; moving=old_moving;
+}
+static void dialogue_text(int id,int x,int y,u64 ink) {
+    if(id<0 || id>=11) return;
+    for(unsigned int i=text_offsets[id];i<text_offsets[id+1];i++) {
+        TextRun r=text_runs[i];
+        gsKit_prim_sprite(gs,x+r.x,y+r.y,x+r.x+r.w,y+r.y+1,1,ink);
+    }
+}
+static void dialogue_hud(void) {
+    u64 white=color(242,245,238), gold=color(255,211,105);
+    if(!dialogue_open) {
+        if(npc_near) {
+            gsKit_prim_sprite(gs,200,395,440,438,1,color(30,43,52));
+            dialogue_text(8,220,400,white);
+        }
+        return;
+    }
+    gsKit_prim_sprite(gs,35,280,605,465,1,color(26,38,50));
+    gsKit_prim_sprite(gs,40,285,600,288,1,gold);
+    dialogue_text(0,58,292,gold);
+    if(dialogue_reply) {
+        dialogue_text(dlg_responses[dialogue_choice],58,333,white);
+        dialogue_text(10,58,410,gold);
+    } else {
+        int state=item_count>=3 ? 2 : item_count>0 ? 1 : 0;
+        dialogue_text(dlg_greetings[state],58,327,white);
+        for(int i=0;i<2;i++) {
+            if(i==dialogue_choice) gsKit_prim_sprite(gs,54,366+i*40,586,404+i*40,1,color(60,78,91));
+            dialogue_text(dlg_choices[i],72,369+i*40,i==dialogue_choice ? gold : white);
+        }
+    }
+}
 /* Collision geometry matches the visible scene. */
 static int blocked(float x,float z) {
     const float radius=.28f;
@@ -345,6 +393,7 @@ static void scene_two(void) {
         if(!c->valid || !visible[c->cx][c->cz]) continue;
         for(int j=0;j<c->n;j++) add(c->obj[j].x,c->obj[j].z,c->obj[j].type);
     }
+    add(npc_x,npc_z,9);
     add(px,pz,0);
     for(int i=1;i<count;i++) {
         Object a=objects[i]; int j=i-1;
@@ -409,6 +458,8 @@ static void scene(void) {
             cube(x,0,z,2,1.5f,2,color(238,205,154),color(181,144,104),color(221,179,129));
             pyramid(x,1.5f,z,2.5f,1,color(151,74,53),color(195,99,66));
             cube(x,0,z+1.02f,.55f,1,.06f,door_open ? color(44,38,32) : color(107,76,54),color(90,60,43),door_open ? color(44,38,32) : color(116,80,51));
+        } else if(objects[i].type==9) {
+            npc_draw(x,z);
         } else if(objects[i].type>=3) {
             float bob=.12f*sinf(idle_phase*2);
             cube(x,.08f+bob,z,.34f,.38f,.34f,color(255,226,116),color(185,116,39),color(236,173,62));
@@ -444,7 +495,21 @@ static void input(void) {
     padreadok=1;
     unsigned int b=0xffff ^ s.btns;
     action_pressed=(b & PAD_CROSS) && !(previous_buttons & PAD_CROSS);
+    unsigned int just=b & ~previous_buttons;
     previous_buttons=b;
+    if(dialogue_open) {
+        if(dialogue_reply) {
+            if(just & (PAD_CROSS|PAD_CIRCLE)) { dialogue_open=0; dialogue_reply=0; }
+        } else {
+            if(just & (PAD_UP|PAD_DOWN)) dialogue_choice=1-dialogue_choice;
+            if(just & PAD_CIRCLE) dialogue_open=0;
+            else if(just & PAD_CROSS) {
+                if(dialogue_choice==1) dialogue_open=0;
+                else dialogue_reply=1;
+            }
+        }
+        return;
+    }
     pressed=(b & (PAD_UP|PAD_DOWN|PAD_LEFT|PAD_RIGHT)) != 0;
     float dx=0,dz=0;
     if(b & PAD_UP) { dx-=1; dz-=1; }
@@ -476,7 +541,10 @@ static void input(void) {
         float dx=px-item_x[i], dz=pz-item_z[i];
         if(!collected[i] && dx*dx+dz*dz<1.0f) { near_item=i; break; }
     }
-    if(action_pressed && near_item>=0) {
+    npc_update();
+    if(action_pressed && npc_near) {
+        dialogue_open=1; dialogue_choice=0; dialogue_reply=0; moving=0;
+    } else if(action_pressed && near_item>=0) {
         collected[near_item]=1; item_count++; near_item=-1;
     } else if(action_pressed && near_door) {
         if(mission_done) {
@@ -564,6 +632,7 @@ int main(void) {
             gsKit_prim_sprite(gs,243,425,247,429,1,white);
             gsKit_prim_sprite(gs,282,411,397,431,1,near_item>=0 ? color(245,188,62) : door_open ? color(70,195,110) : color(220,170,80));
         }
+        dialogue_hud();
         fps_hud();
         gsKit_queue_exec(gs); gsKit_sync_flip(gs);
     }
