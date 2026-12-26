@@ -15,18 +15,45 @@ typedef struct { float x,y; } P;
 typedef struct { float x,z; int type; } Object;
 static GSGLOBAL *gs;
 static GSTEXTURE ground;
-static u32 ground_pixels[32*32] __attribute__((aligned(128)));
+/* Feature switches for A/B profiling (0 = off). */
+#define FX_SKY 1
+#define FX_WATER 1
+#define FX_BILLBOARDS 1
+#define FX_VERTEX_LIGHT 1
+#define FX_DAY_NIGHT 1
+#define FX_GRASS 1
+static u8 ground_pixels[512] __attribute__((aligned(128)));
+static u32 ground_clut[16] __attribute__((aligned(128)));
+static u8 water_pixels[512] __attribute__((aligned(128)));
+static u32 water_clut[16] __attribute__((aligned(128)));
+static GSTEXTURE water;
+static unsigned int frame_no;
+static float daylight=1.0f, wind;
+static void init_indexed(GSTEXTURE *t, u8 *pixels, u32 *clut) {
+    memset(t,0,sizeof(*t));
+    t->Width=32; t->Height=32; t->PSM=GS_PSM_T4;
+    t->ClutPSM=GS_PSM_CT32; t->Mem=pixels; t->Clut=clut;
+    t->Filter=GS_FILTER_NEAREST;
+    t->Vram=gsKit_vram_alloc(gs,gsKit_texture_size(32,32,GS_PSM_T4),GSKIT_ALLOC_USERBUFFER);
+    t->VramClut=gsKit_vram_alloc(gs,gsKit_texture_size(8,2,GS_PSM_CT32),GSKIT_ALLOC_USERBUFFER);
+    gsKit_texture_upload(gs,t);
+}
 static void init_ground(void) {
-    memset(&ground,0,sizeof(ground));
-    for(int i=0;i<32*32;i++) {
-        int idx=(i&1) ? (ground_packed[i/2]&15) : (ground_packed[i/2]>>4);
-        const unsigned char *c=&ground_palette[idx*3];
-        ground_pixels[i]=(u32)GS_SETREG_RGBAQ(c[0],c[1],c[2],0x80,0);
+    for(int i=0;i<512;i++) ground_pixels[i]=(ground_packed[i]<<4)|(ground_packed[i]>>4);
+    for(int i=0;i<16;i++) {
+        const unsigned char *c=&ground_palette[i*3];
+        ground_clut[i]=(u32)GS_SETREG_RGBAQ(c[0],c[1],c[2],0x80,0);
+        water_clut[i]=(u32)GS_SETREG_RGBAQ(42+i*3,105+i*4,137+i*4,0x80,0);
     }
-    ground.Width=32; ground.Height=32; ground.PSM=GS_PSM_CT32;
-    ground.Mem=ground_pixels; ground.Filter=GS_FILTER_NEAREST;
-    ground.Vram=gsKit_vram_alloc(gs,gsKit_texture_size(32,32,GS_PSM_CT32),GSKIT_ALLOC_USERBUFFER);
-    gsKit_texture_upload(gs,&ground);
+    for(int y=0;y<32;y++) for(int x=0;x<32;x+=2) {
+        int a=(int)(7+5*sinf((y*2+x)*.1963495f));
+        int b=(int)(7+5*sinf((y*2+x+1)*.1963495f));
+        water_pixels[y*16+x/2]=(a&15)|((b&15)<<4);
+    }
+    init_indexed(&ground,ground_pixels,ground_clut);
+#if FX_WATER
+    init_indexed(&water,water_pixels,water_clut);
+#endif
 }
 static float px=0, pz=0;
 static int facing=0, moving=0; /* 0 down, 1 left, 2 up, 3 right */
@@ -43,6 +70,25 @@ static unsigned int previous_buttons=0;
 static int analog_attempted=0;
 static int read_result=-1, sio_result=-1, padmod_result=-1, init_result=-1;
 static u64 color(int r,int g,int b) { return GS_SETREG_RGBAQ(r,g,b,0x80,0); }
+static u64 lit(int r,int g,int b) {
+#if FX_DAY_NIGHT
+    return color((int)(r*(.42f+.58f*daylight)),(int)(g*(.50f+.50f*daylight)),(int)(b*(.68f+.32f*daylight)));
+#else
+    return color(r,g,b);
+#endif
+}
+static void screen_tri(float ax,float ay,float bx,float by,float cx,float cy,u64 a,u64 b,u64 c) {
+    gsKit_prim_triangle_gouraud(gs,ax,ay,bx,by,cx,cy,1,a,b,c);
+}
+static void sky(void) {
+#if FX_SKY
+    u64 top=lit(55,115,180), horizon=lit(174,215,220);
+    screen_tri(0,0,640,0,640,300,top,top,horizon);
+    screen_tri(0,0,640,300,0,300,top,horizon,horizon);
+    u64 sun=daylight>.45f ? color(255,225,145) : color(200,218,244);
+    gsKit_prim_sprite(gs,510,38,534,62,1,sun);
+#endif
+}
 /* Small 5x7 HUD font, drawn with GS sprites (no external assets). */
 static const unsigned char hud_glyphs[][7] = {
     {17,27,21,21,17,17,17}, /* M */
@@ -130,6 +176,9 @@ static void character(float x,float z) {
 static int blocked(float x,float z) {
     const float radius=.28f;
     if(level==2) {
+#if FX_WATER
+        if(x>7.8f) return 1;
+#endif
         for(int i=-4;i<=4;i++) {
             float tz=i*2.5f;
             if(fabsf(z-tz)<.16f+radius &&
@@ -155,7 +204,7 @@ static void add(float x,float z,int type) { objects[count++]=(Object){x,z,type};
 static void ground_tile(float x,float z) {
     P a=project(v(x,0,z)), b=project(v(x+2,0,z));
     P c=project(v(x+2,0,z+2)), d=project(v(x,0,z+2));
-    u64 white=GS_SETREG_RGBAQ(128,128,128,128,0);
+    u64 white=lit(128,128,128);
     gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,0,0,b.x,b.y,32,0,c.x,c.y,32,32,1,white);
     gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,0,0,c.x,c.y,32,32,d.x,d.y,0,32,1,white);
 }
@@ -190,10 +239,41 @@ static int chunk_visible(float x,float z) {
     return p.x>-180 && p.x<820 && p.y>-120 && p.y<600;
 }
 /* Distance tint approximates atmospheric haze on low-poly objects. */
+/* Camera-facing foliage silhouettes: screen-space billboards, no alpha overdraw. */
+static void billboard_tree(float x,float z,float dist) {
+    P p=project(v(x,0,z));
+    float sway=wind*(dist<10 ? 4.f : 2.f);
+    float h=dist<10 ? 94.f : 76.f, w=dist<10 ? 43.f : 33.f;
+    gsKit_prim_sprite(gs,p.x-4,p.y-30,p.x+4,p.y,1,lit(105,75,48));
+    u64 dark=lit(42,99,62), mid=lit(64,140,76), light=lit(112,177,92);
+    screen_tri(p.x-w,p.y-22,p.x+w,p.y-22,p.x+sway,p.y-h,dark,mid,light);
+    if(dist<10) screen_tri(p.x-w*.8f,p.y-44,p.x+w*.8f,p.y-44,p.x+sway*1.4f,p.y-h-12,mid,dark,light);
+}
+static void grass_patch(float x,float z) {
+#if FX_GRASS
+    P p=project(v(x,0,z));
+    if(p.x< -15 || p.x>655 || p.y<0 || p.y>480) return;
+    float w=wind*3;
+    u64 base=lit(70,116,60), tip=lit(142,180,85);
+    screen_tri(p.x-8,p.y,p.x-2,p.y,p.x-6+w,p.y-13,base,base,tip);
+    screen_tri(p.x-2,p.y,p.x+4,p.y,p.x+3+w,p.y-17,base,base,tip);
+    screen_tri(p.x+3,p.y,p.x+9,p.y,p.x+10+w,p.y-11,base,base,tip);
+#endif
+}
+static void water_tile(float x,float z) {
+#if FX_WATER
+    P a=project(v(x,.035f,z)), b=project(v(x+2,.035f,z));
+    P c=project(v(x+2,.035f,z+2)), d=project(v(x,.035f,z+2));
+    float u=(frame_no/3)%32;
+    u64 tint=lit(128,128,128);
+    gsKit_prim_triangle_texture(gs,&water,a.x,a.y,u,0,b.x,b.y,u+32,0,c.x,c.y,u+32,32,1,tint);
+    gsKit_prim_triangle_texture(gs,&water,a.x,a.y,u,0,c.x,c.y,u+32,32,d.x,d.y,u,32,1,tint);
+#endif
+}
 static u64 fog_color(float dist,int r,int g,int b) {
     float t=(dist-8.0f)/12.0f;
     if(t<0) t=0; if(t>0.85f) t=0.85f;
-    return color((int)(r+(150-r)*t),(int)(g+(190-g)*t),(int)(b+(190-b)*t));
+    return lit((int)(r+(150-r)*t),(int)(g+(190-g)*t),(int)(b+(190-b)*t));
 }
 static void scene_two(void) {
     /* Small map: load all 16 records once, never seek during walking. */
@@ -211,6 +291,17 @@ static void scene_two(void) {
         }
     }
     quad(v(-1.5f,.01f,-12),v(1.5f,.01f,-12),v(1.5f,.01f,12),v(-1.5f,.01f,12),path);
+#if FX_WATER
+    for(int x=8;x<12;x+=2) for(int z=-12;z<12;z+=2) {
+        P p=project(v(x+1,0,z+1));
+        if(p.x>-50 && p.x<690 && p.y>-40 && p.y<520) water_tile(x,z);
+    }
+#endif
+#if FX_GRASS
+    for(int x=-10;x<8;x+=3) for(int z=-10;z<12;z+=3) {
+        if(fabsf(x-px)+fabsf(z-pz)<7 && fabsf(x)>2) grass_patch(x,z);
+    }
+#endif
     count=0;
     for(int i=0;i<CHUNK_CACHE;i++) {
         Chunk *c=&cache[i];
@@ -229,6 +320,9 @@ static void scene_two(void) {
         P p=project(v(x,0,z));
         if(objects[i].type && (p.x< -90 || p.x>730 || p.y< -90 || p.y>570)) continue;
         if(objects[i].type==1) {
+#if FX_BILLBOARDS
+            billboard_tree(x,z,dist);
+#else
             if(dist<7) {
                 cube(x,0,z,.32f,1,.32f,fog_color(dist,130,92,60),fog_color(dist,96,67,45),fog_color(dist,115,78,48));
                 pyramid(x,.8f,z,1.8f,1.8f,fog_color(dist,53,120,72),fog_color(dist,82,153,83));
@@ -238,6 +332,7 @@ static void scene_two(void) {
                     dist>12 ? fog_color(dist,91,143,116) : fog_color(dist,53,120,72),
                     dist>16 ? fog_color(dist,119,163,130) : fog_color(dist,82,153,83));
             }
+#endif
         } else if(objects[i].type==2) {
             cube(x,0,z,1.8f,.35f,1.8f,fog_color(dist,172,183,180),fog_color(dist,95,112,113),fog_color(dist,130,146,145));
             cube(x,.35f,z,.8f,1.4f,.8f,fog_color(dist,184,193,188),fog_color(dist,103,123,125),fog_color(dist,143,159,157));
@@ -373,8 +468,14 @@ int main(void) {
     dmaKit_chan_init(DMA_CHANNEL_GIF);
     gsKit_init_screen(gs); init_ground(); gsKit_mode_switch(gs,GS_ONESHOT);
     while(1) {
+        ++frame_no;
+        wind=sinf(frame_no*.035f);
+#if FX_DAY_NIGHT
+        daylight=.5f+.5f*cosf(frame_no*.003f);
+#endif
         input();
-        gsKit_clear(gs,color(110,175,210));
+        gsKit_clear(gs,lit(110,175,210));
+        sky();
         scene();
         /* Debug HUD: red = no pad, yellow = waiting, green = readable;
            white = movement input, blue bar = accumulated movement. */
