@@ -17,7 +17,25 @@
       },
       "side_quest_id": "side_01",
       "side_quest_title": "เอากล่องด้ายไปคืนบ้านยาย",
-      "side_quest_objective": "นำกล่องด้ายจากร้านไปวางบนโต๊ะเย็บผ้าในบ้าน"
+      "side_quest_objective": "นำกล่องด้ายจากร้านไปวางบนโต๊ะเย็บผ้าในบ้าน",
+      "schedule": {
+        "home": [
+          -3,
+          -2
+        ],
+        "morning": [
+          -1.6,
+          -1.1
+        ],
+        "afternoon": [
+          -4.2,
+          -0.5
+        ],
+        "evening": [
+          -3,
+          -2
+        ]
+      }
     },
     {
       "id": "npc_02",
@@ -33,7 +51,25 @@
       },
       "side_quest_id": "side_02",
       "side_quest_title": "ถ่ายภาพเรือไม้ลำเก่าที่ปลายท่า",
-      "side_quest_objective": "ถ่ายภาพเรือไม้แล้วกลับมาคุยกับลุงชาญ"
+      "side_quest_objective": "ถ่ายภาพเรือไม้แล้วกลับมาคุยกับลุงชาญ",
+      "schedule": {
+        "home": [
+          2.5,
+          -2
+        ],
+        "morning": [
+          3.9,
+          -1.1
+        ],
+        "afternoon": [
+          1.3,
+          -0.5
+        ],
+        "evening": [
+          2.5,
+          -2
+        ]
+      }
     },
     {
       "id": "npc_03",
@@ -49,7 +85,25 @@
       },
       "side_quest_id": "side_03",
       "side_quest_title": "ตามหาโปสการ์ดรูปคลื่น",
-      "side_quest_objective": "เก็บโปสการ์ดสามใบในหมู่บ้าน"
+      "side_quest_objective": "เก็บโปสการ์ดสามใบในหมู่บ้าน",
+      "schedule": {
+        "home": [
+          3,
+          3
+        ],
+        "morning": [
+          4.4,
+          3.9
+        ],
+        "afternoon": [
+          1.8,
+          4.5
+        ],
+        "evening": [
+          3,
+          3
+        ]
+      }
     },
     {
       "id": "npc_04",
@@ -65,7 +119,25 @@
       },
       "side_quest_id": "side_04",
       "side_quest_title": "ตามหากล่องเมล็ดพันธุ์",
-      "side_quest_objective": "ค้นหากล่องเมล็ดพันธุ์ในเรือนเพาะชำแล้วนำมาให้ตาเพิ่ม"
+      "side_quest_objective": "ค้นหากล่องเมล็ดพันธุ์ในเรือนเพาะชำแล้วนำมาให้ตาเพิ่ม",
+      "schedule": {
+        "home": [
+          -2.5,
+          -3
+        ],
+        "morning": [
+          -1.1,
+          -2.1
+        ],
+        "afternoon": [
+          -3.7,
+          -1.5
+        ],
+        "evening": [
+          -2.5,
+          -3
+        ]
+      }
     },
     {
       "id": "npc_05",
@@ -81,7 +153,25 @@
       },
       "side_quest_id": "side_05",
       "side_quest_title": "จัดหนังสือคืนชั้น",
-      "side_quest_objective": "เก็บหนังสือสามเล่มจากลานโรงเรียนแล้ววางคืนชั้น"
+      "side_quest_objective": "เก็บหนังสือสามเล่มจากลานโรงเรียนแล้ววางคืนชั้น",
+      "schedule": {
+        "home": [
+          -3,
+          4
+        ],
+        "morning": [
+          -1.6,
+          4.9
+        ],
+        "afternoon": [
+          -4.2,
+          5.5
+        ],
+        "evening": [
+          -3,
+          4
+        ]
+      }
     },
     {
       "id": "npc_06",
@@ -97,7 +187,25 @@
       },
       "side_quest_id": "side_06",
       "side_quest_title": "ช่วยจัดภาพถ่ายนิทรรศการ",
-      "side_quest_objective": "นำภาพถ่ายเก่าสองภาพไปติดบนบอร์ดชุมชน"
+      "side_quest_objective": "นำภาพถ่ายเก่าสองภาพไปติดบนบอร์ดชุมชน",
+      "schedule": {
+        "home": [
+          3.5,
+          1.5
+        ],
+        "morning": [
+          4.9,
+          2.4
+        ],
+        "afternoon": [
+          2.3,
+          3
+        ],
+        "evening": [
+          3.5,
+          1.5
+        ]
+      }
     },
     {
       "id": "npc_07",
@@ -113,7 +221,25 @@
       },
       "side_quest_id": "side_07",
       "side_quest_title": "เปลี่ยนหลอดไฟหน้าห้องพัก",
-      "side_quest_objective": "นำหลอดไฟสำรองจากห้องเก็บของมาให้ภพ"
+      "side_quest_objective": "นำหลอดไฟสำรองจากห้องเก็บของมาให้ภพ",
+      "schedule": {
+        "home": [
+          -2,
+          0
+        ],
+        "morning": [
+          -0.6,
+          0.9
+        ],
+        "afternoon": [
+          -3.2,
+          1.5
+        ],
+        "evening": [
+          -2,
+          0
+        ]
+      }
     },
     {
       "id": "npc_08",
@@ -129,7 +255,25 @@
       },
       "side_quest_id": "side_08",
       "side_quest_title": "เตรียมลานสำหรับวันพบกัน",
-      "side_quest_objective": "เก็บของตกแต่งสามชิ้นแล้วนำไปวางที่ลานชุมชน"
+      "side_quest_objective": "เก็บของตกแต่งสามชิ้นแล้วนำไปวางที่ลานชุมชน",
+      "schedule": {
+        "home": [
+          2,
+          3
+        ],
+        "morning": [
+          3.4,
+          3.9
+        ],
+        "afternoon": [
+          0.8,
+          4.5
+        ],
+        "evening": [
+          2,
+          3
+        ]
+      }
     }
   ]
 }
