@@ -76,7 +76,7 @@ static int album_count=0, album_last_score=0, album_last_target=-1;
 static float camera_zoom=1.0f;
 static int arrival_frames=0;
 static int journal=0, mission_index=0, photo_taken=0, delivered=0, notice=0, notice_frames=0;
-static int mc_ready=0, flash_frames=0;
+static int mc_ready=0, flash_frames=0, audio_status=0;
 static const float item_x[3]={-1.0f,1.0f,-1.0f};
 static const float item_z[3]={-5.0f,0.5f,4.0f};
 static int collected[3]={0,0,0}, item_count=0, near_item=-1, mission_done=0;
@@ -1023,7 +1023,7 @@ int main(void) {
     padready=padPortOpen(0,0,padbuf);
     cdInit(CDVD_INIT_INIT);
     load_map(); /* Read map data before the music thread starts using the disc. */
-    audio_init(); /* Audio failure is non-fatal; gameplay remains available. */
+    audio_status=audio_init(); /* Audio failure is non-fatal; gameplay remains available. */
     init_card();
     gs=gsKit_init_global();
     if(!gs) return 1;
@@ -1068,6 +1068,8 @@ int main(void) {
         gsKit_prim_sprite(gs,12,104,26,118,1,sio_result>=0 ? color(50,210,90) : color(220,50,50));
         gsKit_prim_sprite(gs,30,104,44,118,1,padmod_result>=0 ? color(50,210,90) : color(220,50,50));
         gsKit_prim_sprite(gs,48,104,62,118,1,init_result>0 ? color(50,210,90) : color(220,50,50));
+        gsKit_prim_sprite(gs,66,104,80,118,1,audio_status ? color(50,210,90) : color(220,50,50));
+        gsKit_prim_sprite(gs,84,104,98,118,1,mc_ready ? color(50,210,90) : color(220,50,50));
         /* Door interaction HUD: white cross button and proximity indicator. */
         /* Mission progress: three gold slots, green on completion. */
         if(level==1) {
