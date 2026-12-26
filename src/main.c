@@ -738,7 +738,7 @@ static void input(void) {
         if(quest_progress[qi]<side_quests[qi].target) {
             quest_progress[qi]++;
             if(side_quests[qi].type==1) flash_frames=8;
-            notify(3);
+            if(quest_progress[qi]>=side_quests[qi].target) notify(3);
         }
         near_quest=-1;
     } else if(action_pressed && near_item>=0) {
