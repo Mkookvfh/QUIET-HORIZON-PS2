@@ -33,6 +33,7 @@ static unsigned char padbuf[256] __attribute__((aligned(64)));
 static int padready=0, analog_requested=0, padstate=0, padreadok=0, pressed=0;
 static float traveled=0;
 static int near_door=0, door_open=0, action_pressed=0;
+static int level=1;
 static const float item_x[3]={-1.0f,1.0f,-1.0f};
 static const float item_z[3]={-5.0f,0.5f,4.0f};
 static int collected[3]={0,0,0}, item_count=0, near_item=-1, mission_done=0;
@@ -126,6 +127,14 @@ static void character(float x,float z) {
 /* Collision geometry matches the visible scene. */
 static int blocked(float x,float z) {
     const float radius=.28f;
+    if(level==2) {
+        for(int i=-4;i<=4;i++) {
+            float tz=i*2.5f;
+            if(fabsf(z-tz)<.16f+radius &&
+               (fabsf(x-5)<.16f+radius || fabsf(x+5)<.16f+radius)) return 1;
+        }
+        return 0;
+    }
     if(fabsf(x+2)<1+radius && fabsf(z-7)<1+radius) return 1;
     for(int i=-5;i<=5;i++) {
         float tz=i*2.5f, tx=4+(i*i%3);
@@ -135,6 +144,7 @@ static int blocked(float x,float z) {
     return 0;
 }
 static int at_door(float x,float z) {
+    if(level!=1) return 0;
     float dx=x+2, dz=z-8.35f;
     return dx*dx+dz*dz < 1.25f*1.25f;
 }
@@ -147,7 +157,41 @@ static void ground_tile(float x,float z) {
     gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,0,0,b.x,b.y,32,0,c.x,c.y,32,32,1,white);
     gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,0,0,c.x,c.y,32,32,d.x,d.y,0,32,1,white);
 }
+static void scene_two(void) {
+    u64 path=color(204,185,143);
+    for(int x=-24;x<24;x+=2) for(int z=-24;z<24;z+=2) {
+        P p=project(v(x+1,0,z+1));
+        if(p.x > -50 && p.x < 690 && p.y > -40 && p.y < 520)
+            ground_tile(x,z);
+    }
+    quad(v(-1.5f,.01f,-12),v(1.5f,.01f,-12),v(1.5f,.01f,12),v(-1.5f,.01f,12),path);
+    /* A new grove with a stone landmark at the northern end. */
+    count=0;
+    for(int i=-4;i<=4;i++) {
+        add(-5,i*2.5f,1); add(5,i*2.5f,1);
+    }
+    add(0,-8,2);
+    add(px,pz,0);
+    for(int i=1;i<count;i++) {
+        Object a=objects[i]; int j=i-1;
+        while(j>=0 && objects[j].x+objects[j].z>a.x+a.z) { objects[j+1]=objects[j]; j--; }
+        objects[j+1]=a;
+    }
+    for(int i=0;i<count;i++) {
+        float x=objects[i].x,z=objects[i].z;
+        if(objects[i].type==1) {
+            cube(x,0,z,.32f,1,.32f,color(130,92,60),color(96,67,45),color(115,78,48));
+            pyramid(x,.8f,z,1.8f,1.8f,color(53,120,72),color(82,153,83));
+            pyramid(x,1.7f,z,1.3f,1.3f,color(64,135,77),color(98,169,91));
+        } else if(objects[i].type==2) {
+            cube(x,0,z,1.8f,.35f,1.8f,color(172,183,180),color(95,112,113),color(130,146,145));
+            cube(x,.35f,z,.8f,1.4f,.8f,color(184,193,188),color(103,123,125),color(143,159,157));
+            pyramid(x,1.75f,z,1.1f,.5f,color(94,135,140),color(144,181,182));
+        } else character(x,z);
+    }
+}
 static void scene(void) {
+    if(level==2) { scene_two(); return; }
     u64 grass=color(111,174,104), path=color(211,184,130);
     for(int x=-24;x<24;x+=2) for(int z=-24;z<24;z+=2) {
         P p=project(v(x+1,0,z+1));
@@ -248,8 +292,14 @@ static void input(void) {
     if(action_pressed && near_item>=0) {
         collected[near_item]=1; item_count++; near_item=-1;
     } else if(action_pressed && near_door) {
-        door_open=!door_open;
-        if(item_count==3) mission_done=1;
+        if(mission_done) {
+            level=2; px=0; pz=8; facing=2;
+            near_door=0; near_item=-1; door_open=0; mission_done=0;
+            moving=0; traveled=0;
+        } else {
+            door_open=!door_open;
+            if(item_count==3) mission_done=1;
+        }
     }
 }
 int main(void) {
@@ -292,6 +342,7 @@ int main(void) {
         gsKit_prim_sprite(gs,48,104,62,118,1,init_result>0 ? color(50,210,90) : color(220,50,50));
         /* Door interaction HUD: white cross button and proximity indicator. */
         /* Mission progress: three gold slots, green on completion. */
+        if(level==1) {
         gsKit_prim_sprite(gs,430,12,628,48,1,color(35,45,54));
         for(int i=0;i<3;i++) {
             gsKit_prim_sprite(gs,444+i*48,19,480+i*48,41,1,
@@ -302,6 +353,7 @@ int main(void) {
             gsKit_prim_sprite(gs,199,62,441,116,1,color(35,135,75));
             hud_text(215,68,"MISSION COMPLETE",2,color(235,255,235));
             hud_text(302,90,"3/3",2,color(255,222,115));
+        }
         }
         if(near_door || near_item>=0) {
             gsKit_prim_sprite(gs,225,400,415,442,1,color(35,45,54));
