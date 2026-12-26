@@ -26,7 +26,9 @@ static void init_ground(void) {
     ground.Vram=gsKit_vram_alloc(gs,gsKit_texture_size(32,32,GS_PSM_CT32),GSKIT_ALLOC_USERBUFFER);
     gsKit_texture_upload(gs,&ground);
 }
-static float px=0, pz=0, facing=1;
+static float px=0, pz=0;
+static int facing=0, moving=0; /* 0 down, 1 left, 2 up, 3 right */
+static float walk_phase=0, idle_phase=0;
 static unsigned char padbuf[256] __attribute__((aligned(64)));
 static int padready=0, analog_requested=0, padstate=0, padreadok=0, pressed=0;
 static float traveled=0;
@@ -57,6 +59,37 @@ static void pyramid(float x,float y,float z,float w,float h,u64 s,u64 f) {
     V tip=v(x,y+h,z);
     tri(v(b,y,c),v(b,y,d),tip,s);
     tri(v(a,y,d),v(b,y,d),tip,f);
+}
+/* Procedural 4-direction animation in world space. */
+static void character(float x,float z) {
+    static const float fx[4]={.7071f,-.7071f,-.7071f,.7071f};
+    static const float fz[4]={.7071f,.7071f,-.7071f,-.7071f};
+    float f=fx[facing], g=fz[facing], rx=g, rz=-f;
+    float swing=moving ? sinf(walk_phase)*.16f : 0;
+    float bob=moving ? fabsf(sinf(walk_phase))*.055f : (sinf(idle_phase)*.018f);
+    /* Shadow, legs, torso, arms and head. */
+    quad(v(x-.35f,.025f,z-.25f),v(x+.35f,.025f,z-.25f),
+         v(x+.35f,.025f,z+.25f),v(x-.35f,.025f,z+.25f),color(92,96,66));
+    for(int i=0;i<2;i++) {
+        float side=i ? 1.f : -1.f;
+        float lx=x+rx*side*.15f+f*swing*side;
+        float lz=z+rz*side*.15f+g*swing*side;
+        float lift=moving ? fmaxf(0,swing*side)*.45f : 0;
+        cube(lx,lift,lz,.22f,.38f,.22f,color(60,82,108),color(37,55,77),color(48,69,93));
+    }
+    cube(x,.37f+bob,z,.52f,.46f,.38f,color(88,146,179),color(48,93,132),color(68,120,157));
+    for(int i=0;i<2;i++) {
+        float side=i ? 1.f : -1.f;
+        float ax=x+rx*side*.33f-f*swing*side;
+        float az=z+rz*side*.33f-g*swing*side;
+        cube(ax,.39f+bob,az,.16f,.39f,.16f,color(88,146,179),color(48,93,132),color(68,120,157));
+        cube(ax,.30f+bob,az,.15f,.12f,.15f,color(246,204,157),color(192,146,106),color(227,176,130));
+    }
+    cube(x,.83f+bob,z,.48f,.40f,.48f,color(246,204,157),color(192,146,106),color(227,176,130));
+    cube(x,1.23f+bob,z,.52f,.14f,.52f,color(101,72,49),color(77,54,37),color(94,64,43));
+    /* Face marker distinguishes front from back. */
+    cube(x+f*.25f,.98f+bob,z+g*.25f,.12f,.10f,.12f,
+         color(246,204,157),color(192,146,106),color(227,176,130));
 }
 static Object objects[64]; static int count;
 static void add(float x,float z,int type) { objects[count++]=(Object){x,z,type}; }
@@ -98,14 +131,13 @@ static void scene(void) {
             pyramid(x,1.5f,z,2.5f,1,color(151,74,53),color(195,99,66));
             cube(x,0,z+1.02f,.55f,1,.06f,color(107,76,54),color(90,60,43),color(116,80,51));
         } else {
-            cube(x,0,z,.55f,.8f,.4f,color(88,146,179),color(48,93,132),color(68,120,157));
-            cube(x,.8f,z,.48f,.48f,.48f,color(246,204,157),color(192,146,106),color(227,176,130));
-            cube(x,1.24f,z,.52f,.14f,.52f,color(101,72,49),color(77,54,37),color(94,64,43));
+            character(x,z);
         }
     }
 }
 static void input(void) {
     struct padButtonStatus s;
+    moving=0; idle_phase+=.045f;
     padreadok=0; pressed=0; read_result=-1;
     if(!padready) return;
     int state=padGetState(0,0);
@@ -139,6 +171,11 @@ static void input(void) {
     float len=sqrtf(dx*dx+dz*dz);
     if(len>0) {
         pressed=1;
+        moving=1;
+        walk_phase+=.22f;
+        float screen_x=dx-dz, screen_y=dx+dz;
+        if(fabsf(screen_x)>fabsf(screen_y)) facing=screen_x>0 ? 3 : 1;
+        else facing=screen_y>0 ? 0 : 2;
         px+=dx/len*.07f; pz+=dz/len*.07f;
         traveled+=.07f; if(traveled>10) traveled=0;
         if(px>12) px=12; if(px< -12) px=-12;
