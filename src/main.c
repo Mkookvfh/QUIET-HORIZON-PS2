@@ -33,7 +33,7 @@ static float daylight=1.0f, wind;
 static void init_indexed(GSTEXTURE *t, u8 *pixels, u32 *clut) {
     memset(t,0,sizeof(*t));
     t->Width=32; t->Height=32; t->PSM=GS_PSM_T4;
-    t->ClutPSM=GS_PSM_CT32; t->Mem=pixels; t->Clut=clut;
+    t->ClutPSM=GS_PSM_CT32; t->Mem=(u32 *)pixels; t->Clut=clut;
     t->Filter=GS_FILTER_NEAREST;
     t->Vram=gsKit_vram_alloc(gs,gsKit_texture_size(32,32,GS_PSM_T4),GSKIT_ALLOC_USERBUFFER);
     t->VramClut=gsKit_vram_alloc(gs,gsKit_texture_size(8,2,GS_PSM_CT32),GSKIT_ALLOC_USERBUFFER);
