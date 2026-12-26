@@ -107,10 +107,11 @@ static const unsigned char hud_glyphs[][7] = {
     {31,16,16,30,16,16,31}, /* E */
     {31,4,4,4,4,4,4},        /* T */
     {30,1,1,14,1,1,30},      /* 3 */
-    {1,2,2,4,8,8,16}         /* / */
+    {1,2,2,4,8,8,16},        /* / */
+    {31,16,16,30,16,16,16}  /* F */
 };
 static void hud_text(int x,int y,const char *s,int scale,u64 ink) {
-    const char *alphabet="MONSICPLET3/";
+    const char *alphabet="MONSICPLET3/F";
     for(;*s;s++,x+=6*scale) {
         const char *g=strchr(alphabet,*s);
         if(!g) continue;
