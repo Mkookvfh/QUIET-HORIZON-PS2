@@ -233,7 +233,7 @@ static void npc_draw(float x,float z) {
     facing=old_facing; moving=old_moving;
 }
 static void dialogue_text(int id,int x,int y,u64 ink) {
-    if(id<0 || id>=UI_TEXT_START+9) return;
+    if(id<0 || id>=UI_TEXT_START+10) return;
     for(unsigned int i=text_offsets[id];i<text_offsets[id+1];i++) {
         TextRun r=text_runs[i];
         gsKit_prim_sprite(gs,x+r.x,y+r.y,x+r.x+r.w,y+r.y+1,1,ink);
