@@ -237,13 +237,34 @@ static float npc_x=2.5f, npc_z=-1.0f;
 static int npc_near=0, dialogue_open=0, dialogue_choice=0, dialogue_reply=0;
 static int active_npc=0, near_npc=-1;
 static int npc_talk_count[8]={0};
+static float npc_world_x[8], npc_world_z[8];
+static int npc_schedule_ready=0;
 static int quest_status[8]={0}, quest_progress[8]={0}, near_quest=-1;
+static int quest_rewarded[8]={0}, inventory[8]={0};
+static int ending_choice=0, ending_finalized=0;
 /* Per-quest state: unique pickups, parcel custody and camera evidence. */
 static int quest_items[8][3]={{0}};
 static int quest_carry[8]={0};
 static int quest_photo[8]={0};
 static int near_quest_slot=-1;
 static int blocked(float x,float z);
+/* NPCs follow three daily route legs: home -> morning stop -> afternoon stop -> home. */
+static void npc_schedule_update(void) {
+    const unsigned int day_frames=18000;
+    unsigned int phase=frame_no%day_frames;
+    int leg=(int)(phase/6000);
+    float t=(float)(phase%6000)/6000.0f;
+    for(int i=0;i<8;i++) {
+        const StoryNpc *n=&story_npcs[i];
+        float ax,az,bx,bz;
+        if(leg==0) { ax=n->home_x; az=n->home_z; bx=n->morning_x; bz=n->morning_z; }
+        else if(leg==1) { ax=n->morning_x; az=n->morning_z; bx=n->afternoon_x; bz=n->afternoon_z; }
+        else { ax=n->afternoon_x; az=n->afternoon_z; bx=n->evening_x; bz=n->evening_z; }
+        npc_world_x[i]=ax+(bx-ax)*t;
+        npc_world_z[i]=az+(bz-az)*t;
+    }
+    npc_schedule_ready=1;
+}
 static void quest_target(int i,float *x,float *z) {
     static const float ox[8]={2.5f,-2.5f,0,0,1.8f,-1.8f,1.8f,-1.8f};
     static const float oz[8]={0,0,2.5f,-2.5f,1.8f,1.8f,-1.8f,-1.8f};
@@ -655,6 +676,7 @@ typedef struct {
     int quest_status[8], quest_progress[8], quest_items[8][3], quest_carry[8], quest_photo[8];
     float x,z;
     int album_count, album_last_score, album_last_target;
+    int inventory[8], quest_rewarded[8], ending_choice, ending_finalized;
 } SaveData;
 static void notify(int id) { notice=id; notice_frames=150; }
 static int mc_wait(void) { int cmd=0,result=-1; mcSync(0,&cmd,&result); return result; }
@@ -683,11 +705,13 @@ static void save_game(void) {
     fd=mc_wait();
     if(fd<0) { notify(5); return; }
     SaveData s={0};
-    s.magic=0x51485331; s.version=3; s.level=level; s.mission=mission_index;
+    s.magic=0x51485331; s.version=4; s.level=level; s.mission=mission_index;
     s.count=item_count; for(int i=0;i<3;i++) s.items[i]=collected[i];
     s.photo=photo_taken; s.delivery=delivered; s.done=mission_done; s.x=px; s.z=pz;
     s.album_count=album_count; s.album_last_score=album_last_score; s.album_last_target=album_last_target;
+    s.ending_choice=ending_choice; s.ending_finalized=ending_finalized;
     for(int i=0;i<8;i++) {
+        s.inventory[i]=inventory[i]; s.quest_rewarded[i]=quest_rewarded[i];
         s.quest_status[i]=quest_status[i]; s.quest_progress[i]=quest_progress[i];
         s.quest_carry[i]=quest_carry[i]; s.quest_photo[i]=quest_photo[i];
         for(int k=0;k<3;k++) s.quest_items[i][k]=quest_items[i][k];
@@ -708,8 +732,9 @@ static void load_game(void) {
     if(mcClose(fd)>=0) mc_wait();
     /* Accept old v2 saves (without album metadata) as well as the new v3 layout. */
     if(bytes==(int)offsetof(SaveData,album_count) && s.version==2) ok=1;
-    else if(bytes==(int)sizeof(s) && s.version==3) ok=1;
-    if(!ok || s.magic!=0x51485331 || (s.version!=2 && s.version!=3) || s.level<1 || s.level>5 ||
+    else if(bytes==(int)offsetof(SaveData,inventory) && s.version==3) ok=1;
+    else if(bytes==(int)sizeof(s) && s.version==4) ok=1;
+    if(!ok || s.magic!=0x51485331 || (s.version<2 || s.version>4) || s.level<1 || s.level>5 ||
        s.mission<0 || s.mission>3 || s.count<0 || s.count>3 ||
        !isfinite(s.x) || !isfinite(s.z) || fabsf(s.x)>12 || fabsf(s.z)>12) { notify(5); return; }
     level=s.level; mission_index=s.mission; item_count=s.count;
@@ -727,6 +752,12 @@ static void load_game(void) {
     if(album_count<0 || album_count>99) album_count=0;
     if(album_last_target< -1 || album_last_target>107) album_last_target=-1;
     if(album_last_score<0 || album_last_score>100) album_last_score=0;
+    for(int i=0;i<8;i++) {
+        inventory[i]=s.version>=4 && s.inventory[i]>=0 && s.inventory[i]<=99 ? s.inventory[i] : 0;
+        quest_rewarded[i]=s.version>=4 ? (s.quest_rewarded[i]!=0) : 0;
+    }
+    ending_choice=s.version>=4 && s.ending_choice>=0 && s.ending_choice<2 ? s.ending_choice : 0;
+    ending_finalized=s.version>=4 ? (s.ending_finalized!=0) : 0;
     px=s.x; pz=s.z; near_item=-1; near_door=0; dialogue_open=0; journal=0; camera_mode=0;
     notify(6);
 }
@@ -792,6 +823,19 @@ static void journal_hud(void) {
         fps_digit(150,365,album_last_score/100,color(255,220,130));
         fps_digit(164,365,(album_last_score/10)%10,color(255,220,130));
         fps_digit(178,365,album_last_score%10,color(255,220,130));
+        dialogue_text(ending_choice_text[0],205,390,color(150,190,220));
+    } else if(journal==5) {
+        for(int i=0;i<8;i++) {
+            int y=125+i*30;
+            dialogue_text(side_quests[i].reward_name,95,y,white);
+            fps_digit(520,y+2,inventory[i]/10,gold);
+            fps_digit(535,y+2,inventory[i]%10,gold);
+        }
+    } else if(journal==6) {
+        dialogue_text(ending_choice_text[0],105,155,ending_choice==0 ? gold : white);
+        dialogue_text(ending_choice_text[1],105,215,ending_choice==1 ? gold : white);
+    } else if(journal==7) {
+        dialogue_text(ending_result_text[ending_choice],90,165,gold);
     }
     dialogue_text(UI_TEXT_START+9,85,385,white);
 }
@@ -853,11 +897,19 @@ static void input(void) {
     if(just & PAD_START) { journal=journal ? 0 : 1; return; }
     if(just & PAD_TRIANGLE) { journal=journal==2 ? 0 : 2; return; }
     if(just & PAD_SQUARE) { journal=journal==3 ? 0 : 3; return; }
-    if(just & PAD_L2) { journal=journal==4 ? 0 : 4; return; }
+    if(just & PAD_L2) { journal=journal==4 ? 5 : journal==5 ? 0 : 4; return; }
     if(journal) {
+        if(journal==6) {
+            if(just & (PAD_LEFT|PAD_RIGHT|PAD_UP|PAD_DOWN)) ending_choice=1-ending_choice;
+            else if(just & PAD_CROSS) { ending_finalized=1; journal=7; }
+            else if(just & PAD_CIRCLE) journal=0;
+            return;
+        }
+        if(journal==7) { if(just & PAD_CIRCLE) journal=0; return; }
         if(just & PAD_CIRCLE) journal=0;
         else if(just & PAD_L1) save_game();
         else if(just & PAD_R1) load_game();
+        else if(just & PAD_CROSS && journal==4 && album_count>0) notify(8);
         return;
     }
     if(dialogue_open) {
@@ -871,8 +923,14 @@ static void input(void) {
                 else {
                     if(quest_status[active_npc]==0) quest_status[active_npc]=1;
                     else if(quest_status[active_npc]==1 &&
-                            quest_progress[active_npc]>=side_quests[active_npc].target)
+                            quest_progress[active_npc]>=side_quests[active_npc].target) {
                         quest_status[active_npc]=2;
+                        if(!quest_rewarded[active_npc]) {
+                            int reward=side_quests[active_npc].reward_item;
+                            if(reward>=0 && reward<8 && inventory[reward]<99) inventory[reward]++;
+                            quest_rewarded[active_npc]=1;
+                        }
+                    }
                     npc_talk_count[active_npc]++;
                     dialogue_reply=1;
                 }
@@ -945,6 +1003,8 @@ static void input(void) {
     } else if(action_pressed && level>=2 && !mission_done && at_objective()) {
         if(level==2) { notify(8); } /* Level 2 requires a scored camera capture. */
         else { delivered=1; mission_done=1; }
+    } else if(action_pressed && level==5 && mission_done && !ending_finalized) {
+        journal=6; ending_choice=0;
     } else if(action_pressed && level>=2 && mission_done) {
         next_map();
     } else if(action_pressed && near_door) {
@@ -979,9 +1039,10 @@ int main(void) {
         ++frame_no;
         wind=sinf(frame_no*.035f);
 #if FX_DAY_NIGHT
-        daylight=.5f+.5f*cosf(frame_no*.003f);
+        daylight=.5f+.5f*cosf(frame_no*.000349066f);
 #endif
         audio_set_world(level,px,pz,daylight);
+        npc_schedule_update();
         input();
         gsKit_clear(gs,lit(110,175,210));
         sky();
