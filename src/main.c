@@ -62,8 +62,8 @@ static void ground_tile(float x,float z) {
     P a=project(v(x,0,z)), b=project(v(x+2,0,z));
     P c=project(v(x+2,0,z+2)), d=project(v(x,0,z+2));
     u64 white=GS_SETREG_RGBAQ(128,128,128,128,0);
-    gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,1,0,0,b.x,b.y,1,32,0,c.x,c.y,1,32,32,white);
-    gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,1,0,0,c.x,c.y,1,32,32,d.x,d.y,1,0,32,white);
+    gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,0,0,b.x,b.y,32,0,c.x,c.y,32,32,1,white);
+    gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,0,0,c.x,c.y,32,32,d.x,d.y,0,32,1,white);
 }
 static void scene(void) {
     u64 grass=color(111,174,104), path=color(211,184,130);
