@@ -121,7 +121,7 @@ static void input(void) {
     if(b & PAD_RIGHT) { dx+=1; dz-=1; }
     if(b & PAD_LEFT) { dx-=1; dz+=1; }
     float ax=(int)s.ljoy_h-128, ay=(int)s.ljoy_v-128;
-    if(s.mode == 0x7 && (fabsf(ax)>24 || fabsf(ay)>24)) { dx+=(ax-ay)/100; dz+=(-ax-ay)/100; }
+    if(((s.mode >> 4)==7 || s.mode==7) && (fabsf(ax)>24 || fabsf(ay)>24)) { dx+=(ax-ay)/100; dz+=(-ax-ay)/100; }
     float len=sqrtf(dx*dx+dz*dz);
     if(len>0) {
         pressed=1;
