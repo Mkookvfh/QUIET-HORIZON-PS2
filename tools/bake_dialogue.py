@@ -34,8 +34,8 @@ for chapter in story["chapters"]:
     chapter_rows.append((
         chapter["map_id"],
         add_line(chapter["title"]),
-        add_line(chapter["title"]),
-        add_line(chapter["title"]),
+        add_line(chapter["clue"]),
+        add_line(chapter["ending"]),
     ))
 
 area_map = {
