@@ -7,6 +7,7 @@
 #include <libmc.h>
 #include <fcntl.h>
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 #include <stdio.h>
 #include <time.h>
@@ -928,7 +929,7 @@ static void input(void) {
         near_quest=-1;
     } else if(action_pressed && near_quest>=0 && side_quests[near_quest].type==1) {
         /* Photo quests must be completed through the dedicated camera mode. */
-        notify(8); near_quest=-1;
+        near_quest=-1;
     } else if(action_pressed && near_quest>=0 && side_quests[near_quest].type==2 && near_quest_slot==0) {
         int qi=near_quest;
         quest_carry[qi]=1; notify(8); near_quest=-1;
