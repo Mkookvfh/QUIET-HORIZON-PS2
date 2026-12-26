@@ -15,6 +15,7 @@
 typedef struct { int type,map,target,text; } Mission;
 #include "dialogue_text.h"
 #include "story_data.h"
+#include "audio.h"
 
 typedef struct { float x,y,z; } V;
 typedef struct { float x,y; } P;
@@ -66,7 +67,7 @@ static int facing=0, moving=0; /* 0 down, 1 left, 2 up, 3 right */
 static float walk_phase=0, idle_phase=0;
 static unsigned char padbuf[256] __attribute__((aligned(64)));
 static int padready=0, analog_requested=0, padstate=0, padreadok=0, pressed=0;
-static float traveled=0;
+static float traveled=0, footstep_distance=0;
 static int near_door=0, door_open=0, action_pressed=0;
 static int level=1;
 static int arrival_frames=0;
@@ -630,8 +631,8 @@ static void load_game(void) {
     SaveData s; int ok=0;
     if(mcRead(fd,&s,sizeof(s))>=0) ok=mc_wait()==sizeof(s);
     if(mcClose(fd)>=0) mc_wait();
-    if(!ok || s.magic!=0x51485331 || s.version!=1 || s.level<1 || s.level>5 ||
-       s.mission<0 || s.mission>3 || s.count<0 || s.count>3 || s.version!=2 ||
+    if(!ok || s.magic!=0x51485331 || s.version!=2 || s.level<1 || s.level>5 ||
+       s.mission<0 || s.mission>3 || s.count<0 || s.count>3 ||
        !isfinite(s.x) || !isfinite(s.z) || fabsf(s.x)>12 || fabsf(s.z)>12) { notify(5); return; }
     level=s.level; mission_index=s.mission; item_count=s.count;
     for(int i=0;i<3;i++) collected[i]=s.items[i]!=0;
@@ -783,7 +784,15 @@ static void input(void) {
         if(!blocked(nx,pz)) px=nx;
         if(!blocked(px,nz)) pz=nz;
         moving=(px!=oldx || pz!=oldz);
-        traveled+=sqrtf((px-oldx)*(px-oldx)+(pz-oldz)*(pz-oldz)); if(traveled>10) traveled=0;
+        float moved=sqrtf((px-oldx)*(px-oldx)+(pz-oldz)*(pz-oldz));
+        traveled+=moved; if(traveled>10) traveled=0;
+        footstep_distance+=moved;
+        if(footstep_distance>=.62f) {
+            int surface=(level==3 || level>=4) ? AUDIO_SURFACE_STONE :
+                        (fabsf(px)<1.8f ? AUDIO_SURFACE_DIRT : AUDIO_SURFACE_GRASS);
+            audio_footstep(surface);
+            footstep_distance=0;
+        }
         if(px>12) px=12; if(px< -12) px=-12;
         if(pz>12) pz=12; if(pz< -12) pz=-12;
     }
@@ -840,6 +849,7 @@ int main(void) {
     init_result=padInit(0);
     padready=padPortOpen(0,0,padbuf);
     cdInit(CDVD_INIT_INIT);
+    audio_init(); /* Audio failure is non-fatal; gameplay remains available. */
     init_card();
     gs=gsKit_init_global();
     if(!gs) return 1;
@@ -856,6 +866,7 @@ int main(void) {
 #if FX_DAY_NIGHT
         daylight=.5f+.5f*cosf(frame_no*.003f);
 #endif
+        audio_set_world(level,px,pz,daylight);
         input();
         gsKit_clear(gs,lit(110,175,210));
         sky();
