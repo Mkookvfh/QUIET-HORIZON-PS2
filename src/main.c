@@ -223,6 +223,7 @@ static int npc_near=0, dialogue_open=0, dialogue_choice=0, dialogue_reply=0;
 static int active_npc=0, near_npc=-1;
 static int npc_talk_count[8]={0};
 static int quest_status[8]={0}, quest_progress[8]={0}, near_quest=-1;
+static int blocked(float x,float z);
 static void quest_target(int i,float *x,float *z) {
     static const float ox[8]={2.5f,-2.5f,0,0,1.8f,-1.8f,1.8f,-1.8f};
     static const float oz[8]={0,0,2.5f,-2.5f,1.8f,1.8f,-1.8f,-1.8f};
