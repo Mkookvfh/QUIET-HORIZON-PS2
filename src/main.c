@@ -223,6 +223,15 @@ static int npc_near=0, dialogue_open=0, dialogue_choice=0, dialogue_reply=0;
 static int active_npc=0, near_npc=-1;
 static int npc_talk_count[8]={0};
 static int quest_status[8]={0}, quest_progress[8]={0}, near_quest=-1;
+static void quest_target(int i,float *x,float *z) {
+    static const float ox[8]={2.5f,-2.5f,0,0,1.8f,-1.8f,1.8f,-1.8f};
+    static const float oz[8]={0,0,2.5f,-2.5f,1.8f,1.8f,-1.8f,-1.8f};
+    *x=story_npcs[i].x+ox[0]; *z=story_npcs[i].z+oz[0];
+    for(int k=0;k<8;k++) {
+        float tx=story_npcs[i].x+ox[k], tz=story_npcs[i].z+oz[k];
+        if(!blocked(tx,tz)) { *x=tx; *z=tz; return; }
+    }
+}
 static void npc_update(void) {
     near_npc=-1; near_quest=-1;
     for(int i=0;i<8;i++) {
@@ -230,11 +239,25 @@ static void npc_update(void) {
         float dx=px-story_npcs[i].x, dz=pz-story_npcs[i].z;
         if(dx*dx+dz*dz<2.0f) near_npc=i;
         if(quest_status[i]==1) {
-            dx=px-(story_npcs[i].x+2.5f); dz=pz-story_npcs[i].z;
-            if(dx*dx+dz*dz<1.8f) near_quest=i;
+            float qx,qz; quest_target(i,&qx,&qz);
+            dx=px-qx; dz=pz-qz;
+            if(dx*dx+dz*dz<2.25f) near_quest=i;
         }
     }
     npc_near=near_npc>=0;
+}
+static void quest_marker_draw(void) {
+    for(int i=0;i<8;i++) {
+        if(story_npcs[i].map_id!=level || quest_status[i]!=1) continue;
+        float qx,qz; quest_target(i,&qx,&qz);
+        P p=project(v(qx,1.65f,qz));
+        if(p.x>-20 && p.x<660 && p.y>20 && p.y<450) {
+            u64 gold=color(255,205,70);
+            gsKit_prim_sprite(gs,p.x-7,p.y-7,p.x+7,p.y+7,1,gold);
+            gsKit_prim_sprite(gs,p.x-3,p.y-12,p.x+3,p.y+12,1,color(255,245,190));
+        }
+        break;
+    }
 }
 static void npc_draw(float x,float z) {
     /* Reuse the four-direction rig; restore player state immediately. */
@@ -607,7 +630,8 @@ static void journal_hud(void) {
             int unlocked=side_quests[i].chapter_unlock<=level;
             dialogue_text(side_quests[i].title,88,y,
                 !unlocked ? color(105,110,115) : quest_status[i]==2 ? color(115,220,145) : white);
-            gsKit_prim_sprite(gs,535,y+2,548,y+14,1,
+            fps_digit(535,y+3,quest_progress[i]%10,gold);
+            gsKit_prim_sprite(gs,548,y+2,561,y+14,1,
                 quest_status[i]==2 ? color(70,195,110) :
                 quest_status[i]==1 ? gold : color(75,85,95));
         }
@@ -709,8 +733,12 @@ static void input(void) {
         active_npc=near_npc;
         dialogue_open=1; dialogue_choice=0; dialogue_reply=0; moving=0;
     } else if(action_pressed && near_quest>=0) {
-        if(quest_progress[near_quest]<side_quests[near_quest].target)
-            quest_progress[near_quest]++;
+        int qi=near_quest;
+        if(quest_progress[qi]<side_quests[qi].target) {
+            quest_progress[qi]++;
+            if(side_quests[qi].type==1) flash_frames=8;
+            notify(3);
+        }
         near_quest=-1;
     } else if(action_pressed && near_item>=0) {
         collected[near_item]=1; item_count++; near_item=-1;
@@ -755,6 +783,7 @@ int main(void) {
         gsKit_clear(gs,lit(110,175,210));
         sky();
         scene();
+        quest_marker_draw();
         /* Debug HUD: red = no pad, yellow = waiting, green = readable;
            white = movement input, blue bar = accumulated movement. */
         u64 status= !padready ? color(220,50,50) :
@@ -805,6 +834,12 @@ int main(void) {
             gsKit_prim_sprite(gs,282,411,397,431,1,near_item>=0 ? color(245,188,62) : door_open ? color(70,195,110) : color(220,170,80));
         }
         dialogue_hud();
+        if(near_quest>=0 && quest_status[near_quest]==1 && !dialogue_open && !journal) {
+            gsKit_prim_sprite(gs,95,365,545,445,1,color(26,38,50));
+            dialogue_text(side_quests[near_quest].objective,112,375,color(245,245,235));
+            dialogue_text(UI_TEXT_START+7,112,405,color(255,211,105));
+            fps_digit(500,405,quest_progress[near_quest]%10,color(255,211,105));
+        }
         if(level>=2 && arrival_frames>0) {
             gsKit_prim_sprite(gs,180,58,460,100,1,color(25,48,57));
             hud_text(232,72,"LEVEL",2,color(235,245,235));
