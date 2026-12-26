@@ -48,10 +48,20 @@ jobs:
         run: |
           make
           test -s QUIET.ELF
+          AUDIO_IRX="$(find "${PS2SDK:-/opt/ps2dev/ps2sdk}" /opt/ps2dev -iname 'audsrv.irx' -print -quit 2>/dev/null)"
+          if [ -z "$AUDIO_IRX" ]; then
+            make -C "$PS2SDK/iop/sound/audsrv" || true
+            AUDIO_IRX="$(find "${PS2SDK:-/opt/ps2dev/ps2sdk}" /opt/ps2dev -iname 'audsrv.irx' -print -quit 2>/dev/null)"
+          fi
+          test -n "$AUDIO_IRX" || { echo 'audsrv.irx not found in PS2SDK'; exit 1; }
+          cp "$AUDIO_IRX" AUDSRV.IRX
+          test -s AUDSRV.IRX
       - uses: actions/upload-artifact@v4
         with:
           name: quiet-horizon-elf
-          path: QUIET.ELF
+          path: |
+            QUIET.ELF
+            AUDSRV.IRX
   disc:
     needs: build
     runs-on: ubuntu-latest
@@ -67,6 +77,7 @@ jobs:
           sudo apt-get install -y genisoimage
           python3 tools/make_chunks.py
           mv CHUNKS.BIN disc/
+          test -s disc/AUDSRV.IRX
           printf 'BOOT2 = cdrom0:\\QUIET.ELF;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n' > disc/SYSTEM.CNF
           genisoimage -iso-level 2 -V QUIET_HORIZON -o QUIET_HORIZON.iso disc
       - uses: actions/upload-artifact@v4
