@@ -2,7 +2,7 @@ EE_BIN = QUIET.ELF
 EE_OBJS = src/main.o
 EE_INCS += -I$(GSKIT)/include
 EE_LDFLAGS += -L$(GSKIT)/lib
-EE_LIBS += -lgskit -ldmakit -lpad -lm
+EE_LIBS += -lgskit -ldmakit -lpad -lmc -lm
 
 all: $(EE_BIN)
 
