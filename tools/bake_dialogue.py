@@ -1,0 +1,41 @@
+"""Bake UTF-8 dialogue into shaped 1-bit horizontal runs for PS2 GS sprites.
+Requires Pillow with libraqm and a Thai font (fonts-thai-tlwg).
+"""
+import json
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont, features
+
+if not features.check_feature("raqm"):
+    raise RuntimeError("Pillow must support libraqm for Thai shaping")
+font = ImageFont.truetype("/usr/share/fonts/truetype/tlwg/Garuda.ttf", 22, layout_engine=ImageFont.Layout.RAQM)
+data = json.loads(Path("data/dialogue.json").read_text(encoding="utf-8"))
+lines = data["lines"]
+runs = []
+offsets = [0]
+for line in lines:
+    box = font.getbbox(line, language="th")
+    width = max(1, int(box[2]-box[0])+2)
+    height = max(32, int(box[3]-box[1])+2)
+    if width > 540 or height > 42:
+        raise ValueError("Dialogue line too long: " + line)
+    im = Image.new("L", (width, height))
+    ImageDraw.Draw(im).text((1-box[0], 1-box[1]), line, font=font, fill=255, language="th")
+    for y in range(height):
+        x = 0
+        while x < width:
+            if im.getpixel((x,y)) < 100:
+                x += 1
+                continue
+            start = x
+            while x < width and im.getpixel((x,y)) >= 100:
+                x += 1
+            runs.append((start,y,x-start))
+    offsets.append(len(runs))
+out = ["/* Generated from data/dialogue.json. */",
+       "typedef struct { unsigned short x,y,w; } TextRun;",
+       "static const TextRun text_runs[] = {"]
+out += ["{%d,%d,%d}," % r for r in runs]
+out += ["};", "static const unsigned int text_offsets[] = {" + ",".join(map(str,offsets)) + "};"]
+for key in ("greetings","choices","responses"):
+    out.append("static const int dlg_%s[] = {%s};" % (key, ",".join(map(str,data[key]))))
+Path("src/dialogue_text.h").write_text("\n".join(out)+"\n")
