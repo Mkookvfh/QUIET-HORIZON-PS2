@@ -17,6 +17,7 @@ typedef struct { int type,map,target,text; } Mission;
 #include "dialogue_text.h"
 #include "story_data.h"
 #include "audio.h"
+#include "photo.h"
 
 typedef struct { float x,y,z; } V;
 typedef struct { float x,y; } P;
@@ -77,6 +78,8 @@ static float camera_zoom=1.0f;
 static int arrival_frames=0;
 static int journal=0, mission_index=0, photo_taken=0, delivered=0, notice=0, notice_frames=0;
 static int mc_ready=0, flash_frames=0, audio_status=0;
+static int photo_request=0, photo_request_score=0, photo_request_target=-1;
+static int album_view_index=0;
 static const float item_x[3]={-1.0f,1.0f,-1.0f};
 static const float item_z[3]={-5.0f,0.5f,4.0f};
 static int collected[3]={0,0,0}, item_count=0, near_item=-1, mission_done=0;
@@ -705,7 +708,7 @@ static void save_game(void) {
     fd=mc_wait();
     if(fd<0) { notify(5); return; }
     SaveData s={0};
-    s.magic=0x51485331; s.version=4; s.level=level; s.mission=mission_index;
+    s.magic=0x51485331; s.version=5; s.level=level; s.mission=mission_index;
     s.count=item_count; for(int i=0;i<3;i++) s.items[i]=collected[i];
     s.photo=photo_taken; s.delivery=delivered; s.done=mission_done; s.x=px; s.z=pz;
     s.album_count=album_count; s.album_last_score=album_last_score; s.album_last_target=album_last_target;
@@ -733,7 +736,7 @@ static void load_game(void) {
     /* Accept old v2 saves (without album metadata) as well as the new v3 layout. */
     if(bytes==(int)offsetof(SaveData,album_count) && s.version==2) ok=1;
     else if(bytes==(int)offsetof(SaveData,inventory) && s.version==3) ok=1;
-    else if(bytes==(int)sizeof(s) && s.version==4) ok=1;
+    else if(bytes==(int)sizeof(s) && (s.version==4 || s.version==5)) ok=1;
     if(!ok || s.magic!=0x51485331 || (s.version<2 || s.version>4) || s.level<1 || s.level>5 ||
        s.mission<0 || s.mission>3 || s.count<0 || s.count>3 ||
        !isfinite(s.x) || !isfinite(s.z) || fabsf(s.x)>12 || fabsf(s.z)>12) { notify(5); return; }
@@ -749,7 +752,7 @@ static void load_game(void) {
     album_count=s.version>=3 ? s.album_count : 0;
     album_last_score=s.version>=3 ? s.album_last_score : 0;
     album_last_target=s.version>=3 ? s.album_last_target : -1;
-    if(album_count<0 || album_count>99) album_count=0;
+    if(album_count<0 || album_count>4) album_count=0;
     if(album_last_target< -1 || album_last_target>107) album_last_target=-1;
     if(album_last_score<0 || album_last_score>100) album_last_score=0;
     for(int i=0;i<8;i++) {
@@ -835,6 +838,8 @@ static void journal_hud(void) {
         dialogue_text(ending_choice_text[1],105,215,ending_choice==1 ? gold : white);
     } else if(journal==7) {
         dialogue_text(ending_result_text[ending_choice],90,165,gold);
+    } else if(journal==8) {
+        photo_album_draw(gs);
     }
     dialogue_text(UI_TEXT_START+9,85,385,white);
 }
@@ -875,19 +880,10 @@ static void input(void) {
         if(just & PAD_R1) { camera_zoom+=.25f; if(camera_zoom>3.0f) camera_zoom=3.0f; }
         if(just & PAD_CROSS) {
             int score=camera_measure();
-            if(score>=55 && album_count<99) {
-                album_count++; album_last_score=score; album_last_target=camera_target_id;
-                        if(camera_target_id>=0 && camera_target_id<8 &&
-                   side_quests[camera_target_id].type==1) {
-                    int qi=camera_target_id;
-                    if(quest_progress[qi]<side_quests[qi].target)
-                        quest_progress[qi]++;
-                    quest_photo[qi]=quest_progress[qi]>=side_quests[qi].target;
-                    notify(3);
-                } else if(camera_target_id==102 && level==2) {
-                    photo_taken=1; mission_done=1;
-                }
-                flash_frames=5;
+            if(score>=55 && album_count<4 && !photo_request) {
+                photo_request=1;
+                photo_request_score=score;
+                photo_request_target=camera_target_id;
             } else notify(7);
         }
         return;
@@ -898,6 +894,17 @@ static void input(void) {
     if(just & PAD_SQUARE) { journal=journal==3 ? 0 : 3; return; }
     if(just & PAD_L2) { journal=journal==4 ? 5 : journal==5 ? 0 : 4; return; }
     if(journal) {
+        if(journal==8) {
+            if(just & PAD_CIRCLE) journal=4;
+            else if((just & PAD_L1) && album_count>0) {
+                album_view_index=(album_view_index+album_count-1)%album_count;
+                if(!photo_album_load(gs,album_view_index)) notify(5);
+            } else if((just & PAD_R1) && album_count>0) {
+                album_view_index=(album_view_index+1)%album_count;
+                if(!photo_album_load(gs,album_view_index)) notify(5);
+            }
+            return;
+        }
         if(journal==6) {
             if(just & (PAD_LEFT|PAD_RIGHT|PAD_UP|PAD_DOWN)) ending_choice=1-ending_choice;
             else if(just & PAD_CROSS) { ending_finalized=1; journal=7; }
@@ -908,7 +915,11 @@ static void input(void) {
         if(just & PAD_CIRCLE) journal=0;
         else if(just & PAD_L1) save_game();
         else if(just & PAD_R1) load_game();
-        else if(just & PAD_CROSS && journal==4 && album_count>0) notify(8);
+        else if(just & PAD_CROSS && journal==4 && album_count>0) {
+            album_view_index=0;
+            if(photo_album_load(gs,album_view_index)) journal=8;
+            else notify(5);
+        }
         return;
     }
     if(dialogue_open) {
@@ -1046,6 +1057,28 @@ int main(void) {
         gsKit_clear(gs,lit(110,175,210));
         sky();
         scene();
+        /* Flush only the world scene, then read the actual GS framebuffer before HUD overlays. */
+        if(photo_request) {
+            photo_request=0;
+            gsKit_queue_exec(gs);
+            if(photo_capture_to_mc(gs,album_count)) {
+                album_count++;
+                album_last_score=photo_request_score;
+                album_last_target=photo_request_target;
+                if(photo_request_target>=0 && photo_request_target<8 &&
+                   side_quests[photo_request_target].type==1) {
+                    int qi=photo_request_target;
+                    if(quest_progress[qi]<side_quests[qi].target) quest_progress[qi]++;
+                    quest_photo[qi]=quest_progress[qi]>=side_quests[qi].target;
+                } else if(photo_request_target==102 && level==2) {
+                    photo_taken=1; mission_done=1;
+                }
+                flash_frames=5;
+                save_game();
+            } else {
+                notify(5);
+            }
+        }
         quest_marker_draw();
         camera_hud();
         /* Debug HUD: red = no pad, yellow = waiting, green = readable;
