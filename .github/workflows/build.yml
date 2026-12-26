@@ -5,11 +5,29 @@ on:
   workflow_dispatch:
 
 jobs:
+  dialogue:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bake Thai dialogue
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pil fonts-thai-tlwg libraqm0
+          /usr/bin/python3 tools/bake_dialogue.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dialogue-header
+          path: src/dialogue_text.h
   build:
+    needs: dialogue
     runs-on: ubuntu-latest
     container: ps2dev/ps2dev:latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dialogue-header
+          path: src
       - name: Install build tools
         run: |
           if ! command -v make >/dev/null 2>&1; then
