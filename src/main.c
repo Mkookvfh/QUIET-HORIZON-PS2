@@ -721,7 +721,9 @@ static void load_game(void) {
         quest_carry[i]=s.quest_carry[i]!=0; quest_photo[i]=s.quest_photo[i]!=0;
         for(int k=0;k<3;k++) quest_items[i][k]=s.quest_items[i][k]!=0;
     }
-    album_count=s.album_count; album_last_score=s.album_last_score; album_last_target=s.album_last_target;
+    album_count=s.version>=3 ? s.album_count : 0;
+    album_last_score=s.version>=3 ? s.album_last_score : 0;
+    album_last_target=s.version>=3 ? s.album_last_target : -1;
     if(album_count<0 || album_count>99) album_count=0;
     if(album_last_target< -1 || album_last_target>107) album_last_target=-1;
     if(album_last_score<0 || album_last_score>100) album_last_score=0;
@@ -834,8 +836,10 @@ static void input(void) {
                 album_count++; album_last_score=score; album_last_target=camera_target_id;
                         if(camera_target_id>=0 && camera_target_id<8 &&
                    side_quests[camera_target_id].type==1) {
-                    quest_photo[camera_target_id]=1;
-                    quest_progress[camera_target_id]=1;
+                    int qi=camera_target_id;
+                    if(quest_progress[qi]<side_quests[qi].target)
+                        quest_progress[qi]++;
+                    quest_photo[qi]=quest_progress[qi]>=side_quests[qi].target;
                     notify(3);
                 } else if(camera_target_id==102 && level==2) {
                     photo_taken=1; mission_done=1;
