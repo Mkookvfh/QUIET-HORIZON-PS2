@@ -59,6 +59,10 @@ for i, npc in enumerate(npcs):
         add_line(npc["dialogue"]["after_clue"]),
         add_line(npc["dialogue"]["after_sidequest"]),
         i,
+        *npc["schedule"]["home"],
+        *npc["schedule"]["morning"],
+        *npc["schedule"]["afternoon"],
+        *npc["schedule"]["evening"],
     ))
 
 quest_rows = []
@@ -70,6 +74,8 @@ for quest in quests:
         quest["target_count"],
         add_line(quest["title"]), add_line(quest["objective"]),
         add_line(quest["completion_line"]),
+        len(quest_rows),
+        add_line(quest["reward"]["item_name"]),
     ))
 
 if len(missions["missions"]) != 3 or len(chapter_rows) != 5 or len(npc_rows) != 8 or len(quest_rows) != 8:
@@ -124,18 +130,24 @@ out.append(
 )
 Path("src/dialogue_text.h").write_text("\n".join(out) + "\n")
 
+ending_rows = []
+for choice in story.get("ending_choices", []):
+    ending_rows.append((add_line(choice["label"]), add_line(choice["result"])))
+if len(ending_rows) != 2:
+    raise ValueError("Expected exactly two ending choices")
+
 story_out = [
     "/* Generated story/NPC/quest data. Text IDs index dialogue_text.h. */",
     "#define STORY_TEXT_COUNT %d" % len(lines),
     "typedef struct { int map_id,title,clue,ending; } StoryChapter;",
-    "typedef struct { int map_id; float x,z; int name,role,first,after_clue,after_quest,quest_index; } StoryNpc;",
-    "typedef struct { int npc_index,chapter_unlock,type,target,title,objective,completion; } StoryQuest;",
+    "typedef struct { int map_id; float x,z; int name,role,first,after_clue,after_quest,quest_index; float home_x,home_z,morning_x,morning_z,afternoon_x,afternoon_z,evening_x,evening_z; } StoryNpc;",
+    "typedef struct { int npc_index,chapter_unlock,type,target,title,objective,completion,reward_item,reward_name; } StoryQuest;",
     "static const StoryChapter story_chapters[5] = {",
 ]
 story_out += ["{%d,%d,%d,%d}," % row for row in chapter_rows]
 story_out += ["};", "static const StoryNpc story_npcs[8] = {"]
-story_out += ["{%d,%.2ff,%.2ff,%d,%d,%d,%d,%d,%d}," % row for row in npc_rows]
+story_out += ["{%d,%.2ff,%.2ff,%d,%d,%d,%d,%d,%d,%.2ff,%.2ff,%.2ff,%.2ff,%.2ff,%.2ff,%.2ff,%.2ff}," % row for row in npc_rows]
 story_out += ["};", "static const StoryQuest side_quests[8] = {"]
-story_out += ["{%d,%d,%d,%d,%d,%d,%d}," % row for row in quest_rows]
-story_out += ["};"]
+story_out += ["{%d,%d,%d,%d,%d,%d,%d,%d,%d}," % row for row in quest_rows]
+story_out += ["};", "static const int ending_choice_text[2] = {%d,%d};" % tuple(row[0] for row in ending_rows), "static const int ending_result_text[2] = {%d,%d};" % tuple(row[1] for row in ending_rows)]
 Path("src/story_data.h").write_text("\n".join(story_out) + "\n")
