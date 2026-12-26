@@ -6,11 +6,26 @@
 #include <libpad.h>
 #include <math.h>
 #include <string.h>
+#include "ground_texture.h"
 
 typedef struct { float x,y,z; } V;
 typedef struct { float x,y; } P;
 typedef struct { float x,z; int type; } Object;
 static GSGLOBAL *gs;
+static GSTEXTURE ground;
+static u32 ground_pixels[32*32] __attribute__((aligned(128)));
+static void init_ground(void) {
+    memset(&ground,0,sizeof(ground));
+    for(int i=0;i<32*32;i++) {
+        int idx=(i&1) ? (ground_packed[i/2]&15) : (ground_packed[i/2]>>4);
+        const unsigned char *c=&ground_palette[idx*3];
+        ground_pixels[i]=(u32)GS_SETREG_RGBAQ(c[0],c[1],c[2],0x80,0);
+    }
+    ground.Width=32; ground.Height=32; ground.PSM=GS_PSM_CT32;
+    ground.Mem=ground_pixels; ground.Filter=GS_FILTER_NEAREST;
+    ground.Vram=gsKit_vram_alloc(gs,gsKit_texture_size(32,32,GS_PSM_CT32),GSKIT_ALLOC_USERBUFFER);
+    gsKit_texture_upload(gs,&ground);
+}
 static float px=0, pz=0, facing=1;
 static unsigned char padbuf[256] __attribute__((aligned(64)));
 static int padready=0, analog_requested=0, padstate=0, padreadok=0, pressed=0;
@@ -43,9 +58,20 @@ static void pyramid(float x,float y,float z,float w,float h,u64 s,u64 f) {
 }
 static Object objects[64]; static int count;
 static void add(float x,float z,int type) { objects[count++]=(Object){x,z,type}; }
+static void ground_tile(float x,float z) {
+    P a=project(v(x,0,z)), b=project(v(x+2,0,z));
+    P c=project(v(x+2,0,z+2)), d=project(v(x,0,z+2));
+    u64 white=GS_SETREG_RGBAQ(128,128,128,128,0);
+    gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,1,0,0,b.x,b.y,1,32,0,c.x,c.y,1,32,32,white);
+    gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,1,0,0,c.x,c.y,1,32,32,d.x,d.y,1,0,32,white);
+}
 static void scene(void) {
     u64 grass=color(111,174,104), path=color(211,184,130);
-    quad(v(-25,0,-25),v(25,0,-25),v(25,0,25),v(-25,0,25),grass);
+    for(int x=-24;x<24;x+=2) for(int z=-24;z<24;z+=2) {
+        P p=project(v(x+1,0,z+1));
+        if(p.x > -50 && p.x < 690 && p.y > -40 && p.y < 520)
+            ground_tile(x,z);
+    }
     quad(v(-1.4f,0.01f,-15),v(1.4f,0.01f,-15),v(1.4f,0.01f,15),v(-1.4f,0.01f,15),path);
     count=0;
     for(int i=-5;i<=5;i++) {
@@ -126,7 +152,7 @@ int main(void) {
     dmaKit_init(D_CTRL_RELE_OFF,D_CTRL_MFD_OFF,D_CTRL_STS_UNSPEC,
                 D_CTRL_STD_OFF,D_CTRL_RCYC_8,1 << DMA_CHANNEL_GIF);
     dmaKit_chan_init(DMA_CHANNEL_GIF);
-    gsKit_init_screen(gs); gsKit_mode_switch(gs,GS_ONESHOT);
+    gsKit_init_screen(gs); init_ground(); gsKit_mode_switch(gs,GS_ONESHOT);
     while(1) {
         input();
         gsKit_clear(gs,color(110,175,210));
