@@ -1,0 +1,135 @@
+{
+  "format": "quiet-horizon-side-quests",
+  "version": 1,
+  "language": "th-TH",
+  "quests": [
+    {
+      "id": "side_01",
+      "npc_id": "npc_01",
+      "title": "เอากล่องด้ายไปคืนบ้านยาย",
+      "chapter_unlock": 1,
+      "area": "หมู่บ้านปลายลม",
+      "type": "deliver",
+      "target_count": 1,
+      "objective": "นำกล่องด้ายจากร้านไปวางบนโต๊ะเย็บผ้าในบ้าน",
+      "reward": {
+        "journal_note": "บันทึกความทรงจำจากป้าพิม",
+        "item_id": "memory_1",
+        "item_name": "ด้ายสีฟ้า"
+      },
+      "completion_line": "เมื่อก่อนยายมะลิชอบซ่อมเสื้อให้เด็ก ๆ ไม่เคยคิดเงินสักบาท"
+    },
+    {
+      "id": "side_02",
+      "npc_id": "npc_02",
+      "title": "ถ่ายภาพเรือไม้ลำเก่าที่ปลายท่า",
+      "chapter_unlock": 2,
+      "area": "ท่าเรือเก่า",
+      "type": "photo",
+      "target_count": 1,
+      "objective": "ถ่ายภาพเรือไม้แล้วกลับมาคุยกับลุงชาญ",
+      "reward": {
+        "journal_note": "บันทึกความทรงจำจากลุงชาญ",
+        "item_id": "memory_2",
+        "item_name": "ภาพเรือเก่า"
+      },
+      "completion_line": "เรือลำนั้นพาคนคนหนึ่งไปเริ่มต้นใหม่ ไม่ใช่พาเขาหนี"
+    },
+    {
+      "id": "side_03",
+      "npc_id": "npc_03",
+      "title": "ตามหาโปสการ์ดรูปคลื่น",
+      "chapter_unlock": 1,
+      "area": "หมู่บ้านปลายลม",
+      "type": "collect",
+      "target_count": 3,
+      "objective": "เก็บโปสการ์ดสามใบในหมู่บ้าน",
+      "reward": {
+        "journal_note": "บันทึกความทรงจำจากมะปราง",
+        "item_id": "memory_3",
+        "item_name": "โปสการ์ดคลื่น"
+      },
+      "completion_line": "หนูอยากวาดแผนที่ที่มีเรื่องเล่าของทุกคนไว้ค่ะ"
+    },
+    {
+      "id": "side_04",
+      "npc_id": "npc_04",
+      "title": "ตามหากล่องเมล็ดพันธุ์",
+      "chapter_unlock": 3,
+      "area": "สวนชาเนินหมอก",
+      "type": "collect",
+      "target_count": 1,
+      "objective": "ค้นหากล่องเมล็ดพันธุ์ในเรือนเพาะชำแล้วนำมาให้ตาเพิ่ม",
+      "reward": {
+        "journal_note": "บันทึกความทรงจำจากตาเพิ่ม",
+        "item_id": "memory_4",
+        "item_name": "เมล็ดพันธุ์"
+      },
+      "completion_line": "เมล็ดพันธุ์ชุดนี้ยายเก็บไว้ให้เด็ก ๆ ปลูกในวันเปิดสวน"
+    },
+    {
+      "id": "side_05",
+      "npc_id": "npc_05",
+      "title": "จัดหนังสือคืนชั้น",
+      "chapter_unlock": 1,
+      "area": "หมู่บ้านปลายลม",
+      "type": "collect",
+      "target_count": 3,
+      "objective": "เก็บหนังสือสามเล่มจากลานโรงเรียนแล้ววางคืนชั้น",
+      "reward": {
+        "journal_note": "บันทึกความทรงจำจากครูอรุณ",
+        "item_id": "memory_5",
+        "item_name": "สมุดอ่านออกเสียง"
+      },
+      "completion_line": "ฉันยังเก็บสมุดอ่านออกเสียงของยายไว้ในห้องสมุด"
+    },
+    {
+      "id": "side_06",
+      "npc_id": "npc_06",
+      "title": "ช่วยจัดภาพถ่ายนิทรรศการ",
+      "chapter_unlock": 2,
+      "area": "ท่าเรือเก่า",
+      "type": "photo",
+      "target_count": 2,
+      "objective": "นำภาพถ่ายเก่าสองภาพไปติดบนบอร์ดชุมชน",
+      "reward": {
+        "journal_note": "บันทึกความทรงจำจากดาว",
+        "item_id": "memory_6",
+        "item_name": "ภาพถ่ายคืนพายุ"
+      },
+      "completion_line": "ยายเคยขอให้ฉันถ่ายรูปท่าเรือในวันที่ไม่มีเรือออก"
+    },
+    {
+      "id": "side_07",
+      "npc_id": "npc_07",
+      "title": "เปลี่ยนหลอดไฟหน้าห้องพัก",
+      "chapter_unlock": 4,
+      "area": "ประภาคารปลายแหลม",
+      "type": "deliver",
+      "target_count": 1,
+      "objective": "นำหลอดไฟสำรองจากห้องเก็บของมาให้ภพ",
+      "reward": {
+        "journal_note": "บันทึกความทรงจำจากภพ",
+        "item_id": "memory_7",
+        "item_name": "หลอดไฟประภาคาร"
+      },
+      "completion_line": "ยายบอกว่าอย่าเปิดจดหมายแทนเจ้าของ ขอให้คนที่กลับบ้านได้อ่านเอง"
+    },
+    {
+      "id": "side_08",
+      "npc_id": "npc_08",
+      "title": "เตรียมลานสำหรับวันพบกัน",
+      "chapter_unlock": 5,
+      "area": "สถานีรถไฟและลานชุมชน",
+      "type": "collect",
+      "target_count": 3,
+      "objective": "เก็บของตกแต่งสามชิ้นแล้วนำไปวางที่ลานชุมชน",
+      "reward": {
+        "journal_note": "บันทึกความทรงจำจากริน",
+        "item_id": "memory_8",
+        "item_name": "ของตกแต่งลาน"
+      },
+      "completion_line": "ยายมะลิฝากให้ฉันบอกว่า ไม่ต้องขอโทษที่ใช้ชีวิตของตัวเอง"
+    }
+  ]
+}
