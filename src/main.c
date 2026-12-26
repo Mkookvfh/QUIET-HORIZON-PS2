@@ -13,7 +13,7 @@ typedef struct { float x,z; int type; } Object;
 static GSGLOBAL *gs;
 static float px=0, pz=0, facing=1;
 static unsigned char padbuf[256] __attribute__((aligned(64)));
-static int padready=0;
+static int padready=0, analog_requested=0;
 static u64 color(int r,int g,int b) { return GS_SETREG_RGBAQ(r,g,b,0x80,0); }
 static P project(V v) {
     float x=v.x-px, z=v.z-pz;
@@ -77,7 +77,20 @@ static void scene(void) {
 }
 static void input(void) {
     struct padButtonStatus s;
-    if(!padready || padGetState(0,0)!=PAD_STATE_STABLE || !padRead(0,0,&s)) return;
+    if(!padready) return;
+    int state=padGetState(0,0);
+    if(state!=PAD_STATE_STABLE && state!=PAD_STATE_FINDCTP1) {
+        analog_requested=0;
+        return;
+    }
+    if(!analog_requested && state==PAD_STATE_STABLE) {
+        if(padSetMainMode(0,0,PAD_MMODE_DUALSHOCK,PAD_MMODE_LOCK)) {
+            analog_requested=1;
+            return;
+        }
+    }
+    memset(&s,0,sizeof(s));
+    if(padRead(0,0,&s)<=0) return;
     unsigned int b=0xffff ^ s.btns;
     float dx=0,dz=0;
     if(b & PAD_UP) { dx-=1; dz-=1; }
