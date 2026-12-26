@@ -184,15 +184,65 @@ static P project(V v) {
     P p={320+(x-z)*24, 282+(x+z)*12-v.y*34};
     return p;
 }
-static int projection_hidden(P p) {
-    return p.x < -9000.0f || p.y < -9000.0f;
+typedef struct { V p; float u,v; } ClipVertex;
+static float camera_depth(V p) {
+    static const float fx[4]={.7071f,-.7071f,-.7071f,.7071f};
+    static const float fz[4]={.7071f,.7071f,-.7071f,-.7071f};
+    return (p.x-px)*fx[facing]+(p.z-pz)*fz[facing];
+}
+/* Clip polygons against the camera near plane instead of dropping whole tiles. */
+static int clip_near(const ClipVertex *in,int count,ClipVertex *out) {
+    int n=0;
+    for(int i=0;i<count;i++) {
+        ClipVertex a=in[i], b=in[(i+1)%count];
+        float da=camera_depth(a.p), db=camera_depth(b.p);
+        int ia=da>=.35f, ib=db>=.35f;
+        if(ia) out[n++]=a;
+        if(ia!=ib) {
+            float t=(.35f-da)/(db-da);
+            ClipVertex q;
+            q.p.x=a.p.x+(b.p.x-a.p.x)*t;
+            q.p.y=a.p.y+(b.p.y-a.p.y)*t;
+            q.p.z=a.p.z+(b.p.z-a.p.z)*t;
+            q.u=a.u+(b.u-a.u)*t;
+            q.v=a.v+(b.v-a.v)*t;
+            out[n++]=q;
+        }
+    }
+    return n;
 }
 static void tri(V a,V b,V c,u64 col) {
-    P p=project(a),q=project(b),r=project(c);
-    /* Do not submit triangles with vertices behind the camera near-plane.
-       A sentinel coordinate here used to stretch terrain across the screen. */
-    if(projection_hidden(p) || projection_hidden(q) || projection_hidden(r)) return;
-    gsKit_prim_triangle(gs,p.x,p.y,q.x,q.y,r.x,r.y,1,col);
+    if(!camera_mode) {
+        P p=project(a),q=project(b),r=project(c);
+        gsKit_prim_triangle(gs,p.x,p.y,q.x,q.y,r.x,r.y,1,col);
+        return;
+    }
+    ClipVertex in[3]={{{a.x,a.y,a.z},0,0},{{b.x,b.y,b.z},0,0},{{c.x,c.y,c.z},0,0}};
+    ClipVertex out[6];
+    int n=clip_near(in,3,out);
+    if(n<3) return;
+    P p=project(out[0].p);
+    for(int i=1;i<n-1;i++) {
+        P q=project(out[i].p),r=project(out[i+1].p);
+        gsKit_prim_triangle(gs,p.x,p.y,q.x,q.y,r.x,r.y,1,col);
+    }
+}
+static void textured_tri(GSTEXTURE *tex,V a,float au,float av,V b,float bu,float bv,V c,float cu,float cv,u64 col) {
+    if(!camera_mode) {
+        P p=project(a),q=project(b),r=project(c);
+        gsKit_prim_triangle_texture(gs,tex,p.x,p.y,au,av,q.x,q.y,bu,bv,r.x,r.y,cu,cv,1,col);
+        return;
+    }
+    ClipVertex in[3]={{{a.x,a.y,a.z},au,av},{{b.x,b.y,b.z},bu,bv},{{c.x,c.y,c.z},cu,cv}};
+    ClipVertex out[6];
+    int n=clip_near(in,3,out);
+    if(n<3) return;
+    P p=project(out[0].p);
+    for(int i=1;i<n-1;i++) {
+        P q=project(out[i].p),r=project(out[i+1].p);
+        gsKit_prim_triangle_texture(gs,tex,p.x,p.y,out[0].u,out[0].v,
+            q.x,q.y,out[i].u,out[i].v,r.x,r.y,out[i+1].u,out[i+1].v,1,col);
+    }
 }
 static V v(float x,float y,float z) { V a={x,y,z}; return a; }
 static void quad(V a,V b,V c,V d,u64 col) {
@@ -487,14 +537,10 @@ static int at_door(float x,float z) {
 static Object objects[80]; static int count;
 static void add(float x,float z,int type) { objects[count++]=(Object){x,z,type}; }
 static void ground_tile(float x,float z) {
-    P a=project(v(x,0,z)), b=project(v(x+2,0,z));
-    P c=project(v(x+2,0,z+2)), d=project(v(x,0,z+2));
-    /* Textured GS triangles bypass tri(), so reject near-plane crossings here too. */
-    if(projection_hidden(a) || projection_hidden(b) ||
-       projection_hidden(c) || projection_hidden(d)) return;
+    V a=v(x,0,z), b=v(x+2,0,z), c=v(x+2,0,z+2), d=v(x,0,z+2);
     u64 white=lit(128,128,128);
-    gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,0,0,b.x,b.y,32,0,c.x,c.y,32,32,1,white);
-    gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,0,0,c.x,c.y,32,32,d.x,d.y,0,32,1,white);
+    textured_tri(&ground,a,0,0,b,32,0,c,32,32,white);
+    textured_tri(&ground,a,0,0,c,32,32,d,0,32,white);
 }
 /* Level 2: 4x4 chunks, 6 world units per chunk. */
 #define CHUNK_SIZE 6
@@ -550,14 +596,12 @@ static void grass_patch(float x,float z) {
 }
 static void water_tile(float x,float z) {
 #if FX_WATER
-    P a=project(v(x,.035f,z)), b=project(v(x+2,.035f,z));
-    P c=project(v(x+2,.035f,z+2)), d=project(v(x,.035f,z+2));
-    if(projection_hidden(a) || projection_hidden(b) ||
-       projection_hidden(c) || projection_hidden(d)) return;
+    V a=v(x,.035f,z), b=v(x+2,.035f,z);
+    V c=v(x+2,.035f,z+2), d=v(x,.035f,z+2);
     float u=(frame_no/3)%32;
     u64 tint=lit(128,128,128);
-    gsKit_prim_triangle_texture(gs,&water,a.x,a.y,u,0,b.x,b.y,u+32,0,c.x,c.y,u+32,32,1,tint);
-    gsKit_prim_triangle_texture(gs,&water,a.x,a.y,u,0,c.x,c.y,u+32,32,d.x,d.y,u,32,1,tint);
+    textured_tri(&water,a,u,0,b,u+32,0,c,u+32,32,tint);
+    textured_tri(&water,a,u,0,c,u+32,32,d,u,32,tint);
 #endif
 }
 static u64 fog_color(float dist,int r,int g,int b) {
