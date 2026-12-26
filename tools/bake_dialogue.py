@@ -11,7 +11,18 @@ if not features.check_feature("raqm"):
 font_path = subprocess.check_output(["fc-match", "-f", "%{file}", "Garuda:lang=th"], text=True).strip()
 font = ImageFont.truetype(font_path, 22, layout_engine=ImageFont.Layout.RAQM)
 data = json.loads(Path("data/dialogue.json").read_text(encoding="utf-8"))
+missions = json.loads(Path("data/missions.json").read_text(encoding="utf-8"))
 lines = data["lines"]
+mission_start = len(lines)
+for m in missions["missions"]:
+    lines.extend([m["name"], m["hint"]])
+ui_start = len(lines)
+lines.extend(missions["ui"])
+if len(missions["missions"]) != 3:
+    raise ValueError("This prototype expects three missions")
+for i,m in enumerate(missions["missions"]):
+    if m["map"] != i+1 or m["type"] != i or m["target"] != (3 if i==0 else 1):
+        raise ValueError("Unsupported mission layout")
 runs = []
 offsets = [0]
 for line in lines:
@@ -40,4 +51,7 @@ out += ["{%d,%d,%d}," % r for r in runs]
 out += ["};", "static const unsigned int text_offsets[] = {" + ",".join(map(str,offsets)) + "};"]
 for key in ("greetings","choices","responses"):
     out.append("static const int dlg_%s[] = {%s};" % (key, ",".join(map(str,data[key]))))
+out.append("#define MISSION_TEXT_START %d" % mission_start)
+out.append("#define UI_TEXT_START %d" % ui_start)
+out.append("static const Mission missions[3] = {%s};" % ",".join("{%d,%d,%d,%d}" % (m["type"],m["map"],m["target"],mission_start+2*i) for i,m in enumerate(missions["missions"])))
 Path("src/dialogue_text.h").write_text("\n".join(out)+"\n")
