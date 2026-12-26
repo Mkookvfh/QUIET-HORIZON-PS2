@@ -30,6 +30,7 @@ static float px=0, pz=0, facing=1;
 static unsigned char padbuf[256] __attribute__((aligned(64)));
 static int padready=0, analog_requested=0, padstate=0, padreadok=0, pressed=0;
 static float traveled=0;
+static int read_result=-1, sio_result=-1, padmod_result=-1, init_result=-1;
 static u64 color(int r,int g,int b) { return GS_SETREG_RGBAQ(r,g,b,0x80,0); }
 static P project(V v) {
     float x=v.x-px, z=v.z-pz;
@@ -104,14 +105,15 @@ static void scene(void) {
 }
 static void input(void) {
     struct padButtonStatus s;
-    padreadok=0; pressed=0;
+    padreadok=0; pressed=0; read_result=-1;
     if(!padready) return;
     int state=padGetState(0,0);
     padstate=state;
     if(state!=PAD_STATE_STABLE && state!=PAD_STATE_FINDCTP1) return;
     /* Read digital input first; do not block on analog mode negotiation. */
     memset(&s,0,sizeof(s));
-    if(padRead(0,0,&s)<=0) return;
+    read_result=padRead(0,0,&s);
+    if(read_result<=0) return;
     padreadok=1;
     unsigned int b=0xffff ^ s.btns;
     pressed=(b & (PAD_UP|PAD_DOWN|PAD_LEFT|PAD_RIGHT)) != 0;
@@ -133,9 +135,9 @@ static void input(void) {
 }
 int main(void) {
     SifInitRpc(0);
-    SifLoadModule("rom0:SIO2MAN",0,NULL);
-    SifLoadModule("rom0:PADMAN",0,NULL);
-    padInit(0);
+    sio_result=SifLoadModule("rom0:SIO2MAN",0,NULL);
+    padmod_result=SifLoadModule("rom0:PADMAN",0,NULL);
+    init_result=padInit(0);
     padready=padPortOpen(0,0,padbuf);
     gs=gsKit_init_global();
     if(!gs) return 1;
@@ -157,6 +159,18 @@ int main(void) {
         gsKit_prim_sprite(gs,48,12,78,42,1,pressed ? color(255,255,255) : color(55,65,75));
         gsKit_prim_sprite(gs,12,48,212,58,1,color(45,55,65));
         if(traveled>0) gsKit_prim_sprite(gs,12,48,12+traveled*20,58,1,color(70,155,255));
+        /* Four bits, left to right (1,2,4,8): pad state.
+           Second row: padRead result (positive only).
+           Third row: module/init success indicators. */
+        for(int i=0;i<4;i++) {
+            gsKit_prim_sprite(gs,12+i*18,64,26+i*18,78,1,
+                (padstate & (1<<i)) ? color(255,255,255) : color(55,65,75));
+            gsKit_prim_sprite(gs,12+i*18,84,26+i*18,98,1,
+                (read_result>0 && (read_result & (1<<i))) ? color(255,255,255) : color(55,65,75));
+        }
+        gsKit_prim_sprite(gs,12,104,26,118,1,sio_result>=0 ? color(50,210,90) : color(220,50,50));
+        gsKit_prim_sprite(gs,30,104,44,118,1,padmod_result>=0 ? color(50,210,90) : color(220,50,50));
+        gsKit_prim_sprite(gs,48,104,62,118,1,init_result>0 ? color(50,210,90) : color(220,50,50));
         gsKit_queue_exec(gs); gsKit_sync_flip(gs);
     }
     return 0;
