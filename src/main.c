@@ -33,6 +33,9 @@ static unsigned char padbuf[256] __attribute__((aligned(64)));
 static int padready=0, analog_requested=0, padstate=0, padreadok=0, pressed=0;
 static float traveled=0;
 static int near_door=0, door_open=0, action_pressed=0;
+static const float item_x[3]={-1.0f,1.0f,-1.0f};
+static const float item_z[3]={-5.0f,0.5f,4.0f};
+static int collected[3]={0,0,0}, item_count=0, near_item=-1, mission_done=0;
 static unsigned int previous_buttons=0;
 static int analog_attempted=0;
 static int read_result=-1, sio_result=-1, padmod_result=-1, init_result=-1;
@@ -131,6 +134,7 @@ static void scene(void) {
         add(4+(i*i%3),i*2.5f,1);
     }
     add(-2,7,2);
+    for(int i=0;i<3;i++) if(!collected[i]) add(item_x[i],item_z[i],3+i);
     add(px,pz,0);
     for(int i=1;i<count;i++) {
         Object a=objects[i]; int j=i-1;
@@ -147,6 +151,10 @@ static void scene(void) {
             cube(x,0,z,2,1.5f,2,color(238,205,154),color(181,144,104),color(221,179,129));
             pyramid(x,1.5f,z,2.5f,1,color(151,74,53),color(195,99,66));
             cube(x,0,z+1.02f,.55f,1,.06f,door_open ? color(44,38,32) : color(107,76,54),color(90,60,43),door_open ? color(44,38,32) : color(116,80,51));
+        } else if(objects[i].type>=3) {
+            float bob=.12f*sinf(idle_phase*2);
+            cube(x,.08f+bob,z,.34f,.38f,.34f,color(255,226,116),color(185,116,39),color(236,173,62));
+            pyramid(x,.46f+bob,z,.34f,.18f,color(211,142,42),color(255,216,91));
         } else {
             character(x,z);
         }
@@ -205,7 +213,17 @@ static void input(void) {
         if(pz>12) pz=12; if(pz< -12) pz=-12;
     }
     near_door=at_door(px,pz);
-    if(near_door && action_pressed) door_open=!door_open;
+    near_item=-1;
+    for(int i=0;i<3;i++) {
+        float dx=px-item_x[i], dz=pz-item_z[i];
+        if(!collected[i] && dx*dx+dz*dz<1.0f) { near_item=i; break; }
+    }
+    if(action_pressed && near_item>=0) {
+        collected[near_item]=1; item_count++; near_item=-1;
+    } else if(action_pressed && near_door) {
+        door_open=!door_open;
+        if(item_count==3) mission_done=1;
+    }
 }
 int main(void) {
     SifInitRpc(0);
@@ -246,7 +264,17 @@ int main(void) {
         gsKit_prim_sprite(gs,30,104,44,118,1,padmod_result>=0 ? color(50,210,90) : color(220,50,50));
         gsKit_prim_sprite(gs,48,104,62,118,1,init_result>0 ? color(50,210,90) : color(220,50,50));
         /* Door interaction HUD: white cross button and proximity indicator. */
-        if(near_door) {
+        /* Mission progress: three gold slots, green on completion. */
+        gsKit_prim_sprite(gs,430,12,628,48,1,color(35,45,54));
+        for(int i=0;i<3;i++) {
+            gsKit_prim_sprite(gs,444+i*48,19,480+i*48,41,1,
+                collected[i] ? color(245,188,62) : color(75,85,95));
+        }
+        if(mission_done) {
+            gsKit_prim_sprite(gs,215,60,425,90,1,color(45,160,85));
+            gsKit_prim_sprite(gs,229,72,411,78,1,color(185,255,200));
+        }
+        if(near_door || near_item>=0) {
             gsKit_prim_sprite(gs,225,400,415,442,1,color(35,45,54));
             gsKit_prim_sprite(gs,237,407,267,435,1,color(75,145,225));
             u64 white=color(255,255,255);
@@ -258,7 +286,7 @@ int main(void) {
             gsKit_prim_sprite(gs,251,417,255,421,1,white);
             gsKit_prim_sprite(gs,247,421,251,425,1,white);
             gsKit_prim_sprite(gs,243,425,247,429,1,white);
-            gsKit_prim_sprite(gs,282,411,397,431,1,door_open ? color(70,195,110) : color(220,170,80));
+            gsKit_prim_sprite(gs,282,411,397,431,1,near_item>=0 ? color(245,188,62) : door_open ? color(70,195,110) : color(220,170,80));
         }
         gsKit_queue_exec(gs); gsKit_sync_flip(gs);
     }
