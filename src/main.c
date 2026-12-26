@@ -157,20 +157,54 @@ static void ground_tile(float x,float z) {
     gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,0,0,b.x,b.y,32,0,c.x,c.y,32,32,1,white);
     gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,0,0,c.x,c.y,32,32,d.x,d.y,0,32,1,white);
 }
+/* Level 2: 4x4 chunks, 6 world units per chunk. */
+#define CHUNK_SIZE 6
+#define CHUNK_GRID 4
+#define CHUNK_CACHE 9
+typedef struct { int valid,cx,cz,age; } Chunk;
+static Chunk cache[CHUNK_CACHE];
+static int tick;
+static int chunk_visible(float x,float z) {
+    P p=project(v(x+3,0,z+3));
+    return p.x>-180 && p.x<820 && p.y>-120 && p.y<600;
+}
+static int chunk_touch(int cx,int cz) {
+    int oldest=0;
+    for(int i=0;i<CHUNK_CACHE;i++) {
+        if(cache[i].valid && cache[i].cx==cx && cache[i].cz==cz) {
+            cache[i].age=tick; return i;
+        }
+        if(!cache[i].valid || cache[i].age<cache[oldest].age) oldest=i;
+    }
+    cache[oldest]=(Chunk){1,cx,cz,tick};
+    return oldest;
+}
 static void scene_two(void) {
+    ++tick;
     u64 path=color(204,185,143);
-    for(int x=-24;x<24;x+=2) for(int z=-24;z<24;z+=2) {
-        P p=project(v(x+1,0,z+1));
-        if(p.x > -50 && p.x < 690 && p.y > -40 && p.y < 520)
-            ground_tile(x,z);
+    int visible[CHUNK_GRID][CHUNK_GRID]={0};
+    for(int cx=0;cx<CHUNK_GRID;cx++) for(int cz=0;cz<CHUNK_GRID;cz++) {
+        float x=-12+cx*CHUNK_SIZE,z=-12+cz*CHUNK_SIZE;
+        if(!chunk_visible(x,z)) continue;
+        visible[cx][cz]=1;
+        chunk_touch(cx,cz);
+        for(int dx=0;dx<CHUNK_SIZE;dx+=2) for(int dz=0;dz<CHUNK_SIZE;dz+=2) {
+            P p=project(v(x+dx+1,0,z+dz+1));
+            if(p.x>-50 && p.x<690 && p.y>-40 && p.y<520)
+                ground_tile(x+dx,z+dz);
+        }
     }
     quad(v(-1.5f,.01f,-12),v(1.5f,.01f,-12),v(1.5f,.01f,12),v(-1.5f,.01f,12),path);
-    /* A new grove with a stone landmark at the northern end. */
     count=0;
     for(int i=-4;i<=4;i++) {
-        add(-5,i*2.5f,1); add(5,i*2.5f,1);
+        float z=i*2.5f;
+        int cz=(int)((z+12)/CHUNK_SIZE);
+        if(cz>=0 && cz<CHUNK_GRID) {
+            if(visible[1][cz]) add(-5,z,1);
+            if(visible[2][cz]) add(5,z,1);
+        }
     }
-    add(0,-8,2);
+    if(visible[2][0]) add(0,-8,2);
     add(px,pz,0);
     for(int i=1;i<count;i++) {
         Object a=objects[i]; int j=i-1;
@@ -179,10 +213,19 @@ static void scene_two(void) {
     }
     for(int i=0;i<count;i++) {
         float x=objects[i].x,z=objects[i].z;
+        float dist=fabsf(x-px)+fabsf(z-pz);
+        P p=project(v(x,0,z));
+        if(objects[i].type && (p.x< -90 || p.x>730 || p.y< -90 || p.y>570)) continue;
         if(objects[i].type==1) {
-            cube(x,0,z,.32f,1,.32f,color(130,92,60),color(96,67,45),color(115,78,48));
-            pyramid(x,.8f,z,1.8f,1.8f,color(53,120,72),color(82,153,83));
-            pyramid(x,1.7f,z,1.3f,1.3f,color(64,135,77),color(98,169,91));
+            if(dist<10) {
+                cube(x,0,z,.32f,1,.32f,color(130,92,60),color(96,67,45),color(115,78,48));
+                pyramid(x,.8f,z,1.8f,1.8f,color(53,120,72),color(82,153,83));
+                pyramid(x,1.7f,z,1.3f,1.3f,color(64,135,77),color(98,169,91));
+            } else {
+                pyramid(x,.5f,z,1.8f,2.4f,
+                    dist>16 ? color(91,143,116) : color(53,120,72),
+                    dist>16 ? color(119,163,130) : color(82,153,83));
+            }
         } else if(objects[i].type==2) {
             cube(x,0,z,1.8f,.35f,1.8f,color(172,183,180),color(95,112,113),color(130,146,145));
             cube(x,.35f,z,.8f,1.4f,.8f,color(184,193,188),color(103,123,125),color(143,159,157));
