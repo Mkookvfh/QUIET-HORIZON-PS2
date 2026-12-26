@@ -40,6 +40,33 @@ static unsigned int previous_buttons=0;
 static int analog_attempted=0;
 static int read_result=-1, sio_result=-1, padmod_result=-1, init_result=-1;
 static u64 color(int r,int g,int b) { return GS_SETREG_RGBAQ(r,g,b,0x80,0); }
+/* Small 5x7 HUD font, drawn with GS sprites (no external assets). */
+static const unsigned char hud_glyphs[][7] = {
+    {17,27,21,21,17,17,17}, /* M */
+    {14,17,17,17,17,17,14}, /* O */
+    {17,25,25,21,19,19,17}, /* N */
+    {15,16,16,14,1,1,30},   /* S */
+    {31,4,4,4,4,4,31},       /* I */
+    {14,17,16,16,16,17,14}, /* C */
+    {30,17,17,30,16,16,16}, /* P */
+    {16,16,16,16,16,16,31}, /* L */
+    {31,16,16,30,16,16,31}, /* E */
+    {31,4,4,4,4,4,4},        /* T */
+    {30,1,1,14,1,1,30},      /* 3 */
+    {1,2,2,4,8,8,16}         /* / */
+};
+static void hud_text(int x,int y,const char *s,int scale,u64 ink) {
+    const char *alphabet="MONSICPLET3/";
+    for(;*s;s++,x+=6*scale) {
+        const char *g=strchr(alphabet,*s);
+        if(!g) continue;
+        int n=(int)(g-alphabet);
+        for(int row=0;row<7;row++) for(int col=0;col<5;col++)
+            if(hud_glyphs[n][row] & (1 << (4-col)))
+                gsKit_prim_sprite(gs,x+col*scale,y+row*scale,
+                    x+(col+1)*scale,y+(row+1)*scale,1,ink);
+    }
+}
 static P project(V v) {
     float x=v.x-px, z=v.z-pz;
     P p={320+(x-z)*24, 282+(x+z)*12-v.y*34};
@@ -271,8 +298,10 @@ int main(void) {
                 collected[i] ? color(245,188,62) : color(75,85,95));
         }
         if(mission_done) {
-            gsKit_prim_sprite(gs,215,60,425,90,1,color(45,160,85));
-            gsKit_prim_sprite(gs,229,72,411,78,1,color(185,255,200));
+            gsKit_prim_sprite(gs,195,58,445,120,1,color(25,82,57));
+            gsKit_prim_sprite(gs,199,62,441,116,1,color(35,135,75));
+            hud_text(215,68,"MISSION COMPLETE",2,color(235,255,235));
+            hud_text(302,90,"3/3",2,color(255,222,115));
         }
         if(near_door || near_item>=0) {
             gsKit_prim_sprite(gs,225,400,415,442,1,color(35,45,54));
