@@ -150,7 +150,7 @@ static int at_door(float x,float z) {
     float dx=x+2, dz=z-8.35f;
     return dx*dx+dz*dz < 1.25f*1.25f;
 }
-static Object objects[64]; static int count;
+static Object objects[80]; static int count;
 static void add(float x,float z,int type) { objects[count++]=(Object){x,z,type}; }
 static void ground_tile(float x,float z) {
     P a=project(v(x,0,z)), b=project(v(x+2,0,z));
@@ -162,40 +162,31 @@ static void ground_tile(float x,float z) {
 /* Level 2: 4x4 chunks, 6 world units per chunk. */
 #define CHUNK_SIZE 6
 #define CHUNK_GRID 4
-#define CHUNK_CACHE 9
+#define CHUNK_CACHE (CHUNK_GRID * CHUNK_GRID)
 typedef struct { float x,z; int type; } MapObject;
 typedef struct { int valid,cx,cz,age,n; MapObject obj[4]; } Chunk;
 static Chunk cache[CHUNK_CACHE];
-static int tick;
-static FILE *mapfile;
-static void open_map(void) {
-    mapfile=fopen("cdrom0:\\CHUNKS.BIN;1","rb");
-    if(!mapfile) mapfile=fopen("host:CHUNKS.BIN","rb");
-    if(!mapfile) mapfile=fopen("CHUNKS.BIN","rb");
+static int map_loaded=0;
+static void load_map(void) {
+    FILE *f=fopen("cdrom0:\\CHUNKS.BIN;1","rb");
+    if(!f) f=fopen("host:CHUNKS.BIN","rb");
+    if(!f) f=fopen("CHUNKS.BIN","rb");
+    if(!f) return;
+    for(int cz=0;cz<CHUNK_GRID;cz++) for(int cx=0;cx<CHUNK_GRID;cx++) {
+        Chunk *c=&cache[cz*CHUNK_GRID+cx];
+        int n=0;
+        memset(c,0,sizeof(*c)); c->cx=cx; c->cz=cz;
+        if(fread(&n,sizeof(int),1,f)!=1 || n<0 || n>4 ||
+           fread(c->obj,sizeof(MapObject),4,f)!=4) {
+            fclose(f); memset(cache,0,sizeof(cache)); return;
+        }
+        c->n=n; c->valid=1;
+    }
+    fclose(f); map_loaded=1;
 }
 static int chunk_visible(float x,float z) {
     P p=project(v(x+3,0,z+3));
     return p.x>-180 && p.x<820 && p.y>-120 && p.y<600;
-}
-/* Fixed-size records: 16 chunks, each with up to 4 objects. */
-static int chunk_touch(int cx,int cz) {
-    int oldest=0;
-    for(int i=0;i<CHUNK_CACHE;i++) {
-        if(cache[i].valid && cache[i].cx==cx && cache[i].cz==cz) {
-            cache[i].age=tick; return i;
-        }
-        if(!cache[i].valid || (cache[oldest].valid && cache[i].age<cache[oldest].age)) oldest=i;
-    }
-    Chunk *c=&cache[oldest];
-    memset(c,0,sizeof(*c)); c->cx=cx; c->cz=cz; c->age=tick;
-    if(!mapfile) open_map();
-    int n=0;
-    if(mapfile && fseek(mapfile,(cz*CHUNK_GRID+cx)*sizeof(int)*13,SEEK_SET)==0 &&
-       fread(&n,sizeof(int),1,mapfile)==1 && n>=0 && n<=4 &&
-       fread(c->obj,sizeof(MapObject),4,mapfile)==4) {
-        c->n=n; c->valid=1;
-    }
-    return oldest;
 }
 /* Distance tint approximates atmospheric haze on low-poly objects. */
 static u64 fog_color(float dist,int r,int g,int b) {
@@ -204,18 +195,14 @@ static u64 fog_color(float dist,int r,int g,int b) {
     return color((int)(r+(150-r)*t),(int)(g+(190-g)*t),(int)(b+(190-b)*t));
 }
 static void scene_two(void) {
-    ++tick;
-    int pcx=(int)floorf((px+12)/CHUNK_SIZE), pcz=(int)floorf((pz+12)/CHUNK_SIZE);
-    /* Preload immediate neighbors; no scene transition or loading screen. */
-    for(int cx=pcx-1;cx<=pcx+1;cx++) for(int cz=pcz-1;cz<=pcz+1;cz++)
-        if(cx>=0 && cx<CHUNK_GRID && cz>=0 && cz<CHUNK_GRID) chunk_touch(cx,cz);
+    /* Small map: load all 16 records once, never seek during walking. */
+    if(!map_loaded) load_map();
     u64 path=color(204,185,143);
     int visible[CHUNK_GRID][CHUNK_GRID]={0};
     for(int cx=0;cx<CHUNK_GRID;cx++) for(int cz=0;cz<CHUNK_GRID;cz++) {
         float x=-12+cx*CHUNK_SIZE,z=-12+cz*CHUNK_SIZE;
         if(!chunk_visible(x,z)) continue;
         visible[cx][cz]=1;
-        chunk_touch(cx,cz);
         for(int dx=0;dx<CHUNK_SIZE;dx+=2) for(int dz=0;dz<CHUNK_SIZE;dz+=2) {
             P p=project(v(x+dx+1,0,z+dz+1));
             if(p.x>-50 && p.x<690 && p.y>-40 && p.y<520)
@@ -241,13 +228,13 @@ static void scene_two(void) {
         P p=project(v(x,0,z));
         if(objects[i].type && (p.x< -90 || p.x>730 || p.y< -90 || p.y>570)) continue;
         if(objects[i].type==1) {
-            if(dist<10) {
+            if(dist<7) {
                 cube(x,0,z,.32f,1,.32f,fog_color(dist,130,92,60),fog_color(dist,96,67,45),fog_color(dist,115,78,48));
                 pyramid(x,.8f,z,1.8f,1.8f,fog_color(dist,53,120,72),fog_color(dist,82,153,83));
                 pyramid(x,1.7f,z,1.3f,1.3f,fog_color(dist,64,135,77),fog_color(dist,98,169,91));
             } else {
                 pyramid(x,.5f,z,1.8f,2.4f,
-                    dist>16 ? fog_color(dist,91,143,116) : fog_color(dist,53,120,72),
+                    dist>12 ? fog_color(dist,91,143,116) : fog_color(dist,53,120,72),
                     dist>16 ? fog_color(dist,119,163,130) : fog_color(dist,82,153,83));
             }
         } else if(objects[i].type==2) {
