@@ -5,6 +5,7 @@
 #include <loadfile.h>
 #include <libpad.h>
 #include <libmc.h>
+#include <fcntl.h>
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -69,7 +70,7 @@ static int near_door=0, door_open=0, action_pressed=0;
 static int level=1;
 static int arrival_frames=0;
 static int journal=0, mission_index=0, photo_taken=0, delivered=0, notice=0, notice_frames=0;
-static int mc_ready=0;
+static int mc_ready=0, flash_frames=0;
 static const float item_x[3]={-1.0f,1.0f,-1.0f};
 static const float item_z[3]={-5.0f,0.5f,4.0f};
 static int collected[3]={0,0,0}, item_count=0, near_item=-1, mission_done=0;
@@ -368,7 +369,7 @@ static u64 fog_color(float dist,int r,int g,int b) {
 static void scene_two(void) {
     /* Small map: load all 16 records once, never seek during walking. */
     if(!map_attempted) load_map();
-    u64 path=color(204,185,143);
+    u64 path=level==3 ? color(177,151,108) : color(204,185,143);
     int visible[CHUNK_GRID][CHUNK_GRID]={0};
     for(int cx=0;cx<CHUNK_GRID;cx++) for(int cz=0;cz<CHUNK_GRID;cz++) {
         float x=-12+cx*CHUNK_SIZE,z=-12+cz*CHUNK_SIZE;
@@ -578,7 +579,7 @@ static void journal_hud(void) {
         if(photo_taken) dialogue_text(missions[1].text,105,220,white);
         if(level==3 && !delivered) dialogue_text(missions[2].text,105,280,white);
     }
-    hud_text(90,375,"L1",2,white); hud_text(160,375,"R1",2,white);
+    dialogue_text(UI_TEXT_START+9,85,365,white);
 }
 
 static void input(void) {
@@ -667,8 +668,8 @@ static void input(void) {
         dialogue_open=1; dialogue_choice=0; dialogue_reply=0; moving=0;
     } else if(action_pressed && near_item>=0) {
         collected[near_item]=1; item_count++; near_item=-1;
-    } else if(action_pressed && level>=2 && at_objective()) {
-        if(level==2) photo_taken=1; else delivered=1;
+    } else if(action_pressed && level>=2 && !mission_done && at_objective()) {
+        if(level==2) { photo_taken=1; flash_frames=8; } else delivered=1;
         mission_done=1;
     } else if(action_pressed && level>=2 && mission_done) {
         next_map();
@@ -764,6 +765,7 @@ int main(void) {
             fps_digit(310,72,2,color(255,220,120));
             --arrival_frames;
         }
+        if(flash_frames>0) { gsKit_prim_sprite(gs,0,0,640,480,1,color(255,255,255)); --flash_frames; }
         if(level>=2 && mission_done && !journal) {
             gsKit_prim_sprite(gs,195,58,445,120,1,color(35,135,75));
             hud_text(215,68,"MISSION COMPLETE",2,color(235,255,235));
