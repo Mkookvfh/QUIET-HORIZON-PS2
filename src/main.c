@@ -7,6 +7,7 @@
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
+#include <time.h>
 #include <libcdvd.h>
 #include "ground_texture.h"
 
@@ -119,6 +120,37 @@ static void hud_text(int x,int y,const char *s,int scale,u64 ink) {
                 gsKit_prim_sprite(gs,x+col*scale,y+row*scale,
                     x+(col+1)*scale,y+(row+1)*scale,1,ink);
     }
+}
+/* FPS estimate from elapsed clock time; updated once per second. */
+static clock_t fps_start;
+static unsigned int fps_frames, fps_value;
+static void fps_sample(void) {
+    clock_t now=clock();
+    if(!fps_start) fps_start=now;
+    ++fps_frames;
+    clock_t elapsed=now-fps_start;
+    if(elapsed>=CLOCKS_PER_SEC) {
+        fps_value=(unsigned int)((double)fps_frames*CLOCKS_PER_SEC/elapsed+.5);
+        fps_frames=0; fps_start=now;
+    }
+}
+static void fps_digit(int x,int y,int digit,u64 ink) {
+    static const unsigned char digits[10][5]={
+        {7,5,5,5,7},{2,6,2,2,7},{7,1,7,4,7},{7,1,7,1,7},
+        {5,5,7,1,1},{7,4,7,1,7},{7,4,7,5,7},{7,1,2,2,2},
+        {7,5,7,5,7},{7,5,7,1,7}
+    };
+    if(digit<0 || digit>9) return;
+    for(int row=0;row<5;row++) for(int col=0;col<3;col++)
+        if(digits[digit][row] & (1<<(2-col)))
+            gsKit_prim_sprite(gs,x+col*3,y+row*3,x+col*3+3,y+row*3+3,1,ink);
+}
+static void fps_hud(void) {
+    u64 ink=fps_value>=30 ? color(80,240,120) : color(255,190,70);
+    gsKit_prim_sprite(gs,530,52,628,78,1,color(28,35,45));
+    hud_text(536,58,"FPS",2,color(235,235,235));
+    unsigned int n=fps_value>99 ? 99 : fps_value;
+    fps_digit(588,58,n/10,ink); fps_digit(606,58,n%10,ink);
 }
 static P project(V v) {
     float x=v.x-px, z=v.z-pz;
@@ -472,6 +504,7 @@ int main(void) {
     dmaKit_chan_init(DMA_CHANNEL_GIF);
     gsKit_init_screen(gs); init_ground(); gsKit_mode_switch(gs,GS_ONESHOT);
     while(1) {
+        fps_sample();
         ++frame_no;
         wind=sinf(frame_no*.035f);
 #if FX_DAY_NIGHT
@@ -530,6 +563,7 @@ int main(void) {
             gsKit_prim_sprite(gs,243,425,247,429,1,white);
             gsKit_prim_sprite(gs,282,411,397,431,1,near_item>=0 ? color(245,188,62) : door_open ? color(70,195,110) : color(220,170,80));
         }
+        fps_hud();
         gsKit_queue_exec(gs); gsKit_sync_flip(gs);
     }
     return 0;
