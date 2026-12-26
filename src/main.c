@@ -65,6 +65,7 @@ static int padready=0, analog_requested=0, padstate=0, padreadok=0, pressed=0;
 static float traveled=0;
 static int near_door=0, door_open=0, action_pressed=0;
 static int level=1;
+static int arrival_frames=0;
 static const float item_x[3]={-1.0f,1.0f,-1.0f};
 static const float item_z[3]={-5.0f,0.5f,4.0f};
 static int collected[3]={0,0,0}, item_count=0, near_item=-1, mission_done=0;
@@ -393,7 +394,6 @@ static void scene_two(void) {
         if(!c->valid || !visible[c->cx][c->cz]) continue;
         for(int j=0;j<c->n;j++) add(c->obj[j].x,c->obj[j].z,c->obj[j].type);
     }
-    add(npc_x,npc_z,9);
     add(px,pz,0);
     for(int i=1;i<count;i++) {
         Object a=objects[i]; int j=i-1;
@@ -537,7 +537,7 @@ static void input(void) {
     }
     near_door=at_door(px,pz);
     near_item=-1;
-    for(int i=0;i<3;i++) {
+    for(int i=0;level==1 && i<3;i++) {
         float dx=px-item_x[i], dz=pz-item_z[i];
         if(!collected[i] && dx*dx+dz*dz<1.0f) { near_item=i; break; }
     }
@@ -549,6 +549,7 @@ static void input(void) {
     } else if(action_pressed && near_door) {
         if(mission_done) {
             level=2; px=0; pz=8; facing=2;
+            arrival_frames=180; npc_near=0; dialogue_open=0;
             near_door=0; near_item=-1; door_open=0; mission_done=0;
             moving=0; traveled=0;
         } else {
@@ -632,7 +633,13 @@ int main(void) {
             gsKit_prim_sprite(gs,243,425,247,429,1,white);
             gsKit_prim_sprite(gs,282,411,397,431,1,near_item>=0 ? color(245,188,62) : door_open ? color(70,195,110) : color(220,170,80));
         }
-        dialogue_hud();
+        if(level==1) dialogue_hud();
+        if(level==2 && arrival_frames>0) {
+            gsKit_prim_sprite(gs,180,58,460,100,1,color(25,48,57));
+            hud_text(232,72,"LEVEL",2,color(235,245,235));
+            fps_digit(310,72,2,color(255,220,120));
+            --arrival_frames;
+        }
         fps_hud();
         gsKit_queue_exec(gs); gsKit_sync_flip(gs);
     }
