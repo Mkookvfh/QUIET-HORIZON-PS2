@@ -1,25 +1,117 @@
 #include <gsKit.h>
 #include <dmaKit.h>
 #include <kernel.h>
+#include <sifrpc.h>
+#include <loadfile.h>
+#include <libpad.h>
+#include <math.h>
+#include <string.h>
 
-int main(void)
-{
-    GSGLOBAL *gs = gsKit_init_global();
-    if (!gs) return 1;
-    gs->Mode = GS_MODE_NTSC;
-    gs->Interlace = GS_INTERLACED;
-    gs->Field = GS_FIELD;
-    gs->DoubleBuffering = GS_SETTING_ON;
-    gs->ZBuffering = GS_SETTING_OFF;
-    dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC,
-                D_CTRL_STD_OFF, D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
+typedef struct { float x,y,z; } V;
+typedef struct { float x,y; } P;
+typedef struct { float x,z; int type; } Object;
+static GSGLOBAL *gs;
+static float px=0, pz=0, facing=1;
+static unsigned char padbuf[256] __attribute__((aligned(64)));
+static int padready=0;
+static u64 color(int r,int g,int b) { return GS_SETREG_RGBAQ(r,g,b,0x80,0); }
+static P project(V v) {
+    float x=v.x-px, z=v.z-pz;
+    P p={320+(x-z)*24, 282+(x+z)*12-v.y*34};
+    return p;
+}
+static void tri(V a,V b,V c,u64 col) {
+    P p=project(a),q=project(b),r=project(c);
+    gsKit_prim_triangle(gs,p.x,p.y,q.x,q.y,r.x,r.y,1,col);
+}
+static V v(float x,float y,float z) { V a={x,y,z}; return a; }
+static void quad(V a,V b,V c,V d,u64 col) {
+    tri(a,b,c,col); tri(a,c,d,col);
+}
+static void cube(float x,float y,float z,float w,float h,float d,u64 top,u64 side,u64 front) {
+    float a=x-w/2,b=x+w/2,c=z-d/2,e=z+d/2,t=y+h;
+    quad(v(a,t,c),v(b,t,c),v(b,t,e),v(a,t,e),top);
+    quad(v(b,y,c),v(b,y,e),v(b,t,e),v(b,t,c),side);
+    quad(v(a,y,e),v(b,y,e),v(b,t,e),v(a,t,e),front);
+}
+static void pyramid(float x,float y,float z,float w,float h,u64 s,u64 f) {
+    float a=x-w/2,b=x+w/2,c=z-w/2,d=z+w/2;
+    V tip=v(x,y+h,z);
+    tri(v(b,y,c),v(b,y,d),tip,s);
+    tri(v(a,y,d),v(b,y,d),tip,f);
+}
+static Object objects[64]; static int count;
+static void add(float x,float z,int type) { objects[count++]=(Object){x,z,type}; }
+static void scene(void) {
+    u64 grass=color(111,174,104), path=color(211,184,130);
+    quad(v(-25,0,-25),v(25,0,-25),v(25,0,25),v(-25,0,25),grass);
+    quad(v(-1.4f,0.01f,-15),v(1.4f,0.01f,-15),v(1.4f,0.01f,15),v(-1.4f,0.01f,15),path);
+    count=0;
+    for(int i=-5;i<=5;i++) {
+        add(-4-(i*i%3),i*2.5f,1);
+        add(4+(i*i%3),i*2.5f,1);
+    }
+    add(-2,7,2);
+    add(px,pz,0);
+    for(int i=1;i<count;i++) {
+        Object a=objects[i]; int j=i-1;
+        while(j>=0 && objects[j].x+objects[j].z>a.x+a.z) { objects[j+1]=objects[j]; j--; }
+        objects[j+1]=a;
+    }
+    for(int i=0;i<count;i++) {
+        float x=objects[i].x,z=objects[i].z;
+        if(objects[i].type==1) {
+            cube(x,0,z,.32f,1,.32f,color(130,92,60),color(96,67,45),color(115,78,48));
+            pyramid(x,.8f,z,1.8f,1.8f,color(53,120,72),color(82,153,83));
+            pyramid(x,1.7f,z,1.3f,1.3f,color(64,135,77),color(98,169,91));
+        } else if(objects[i].type==2) {
+            cube(x,0,z,2,1.5f,2,color(238,205,154),color(181,144,104),color(221,179,129));
+            pyramid(x,1.5f,z,2.5f,1,color(151,74,53),color(195,99,66));
+            cube(x,0,z+1.02f,.55f,1,.06f,color(107,76,54),color(90,60,43),color(116,80,51));
+        } else {
+            cube(x,0,z,.55f,.8f,.4f,color(88,146,179),color(48,93,132),color(68,120,157));
+            cube(x,.8f,z,.48f,.48f,.48f,color(246,204,157),color(192,146,106),color(227,176,130));
+            cube(x,1.24f,z,.52f,.14f,.52f,color(101,72,49),color(77,54,37),color(94,64,43));
+        }
+    }
+}
+static void input(void) {
+    struct padButtonStatus s;
+    if(!padready || padGetState(0,0)!=PAD_STATE_STABLE || !padRead(0,0,&s)) return;
+    unsigned int b=0xffff ^ s.btns;
+    float dx=0,dz=0;
+    if(b & PAD_UP) { dx-=1; dz-=1; }
+    if(b & PAD_DOWN) { dx+=1; dz+=1; }
+    if(b & PAD_RIGHT) { dx+=1; dz-=1; }
+    if(b & PAD_LEFT) { dx-=1; dz+=1; }
+    float ax=(int)s.ljoy_h-128, ay=(int)s.ljoy_v-128;
+    if(fabsf(ax)>24 || fabsf(ay)>24) { dx+=(ax-ay)/100; dz+=(-ax-ay)/100; }
+    float len=sqrtf(dx*dx+dz*dz);
+    if(len>0) {
+        px+=dx/len*.07f; pz+=dz/len*.07f;
+        if(px>12) px=12; if(px< -12) px=-12;
+        if(pz>12) pz=12; if(pz< -12) pz=-12;
+    }
+}
+int main(void) {
+    SifInitRpc(0);
+    SifLoadModule("rom0:SIO2MAN",0,NULL);
+    SifLoadModule("rom0:PADMAN",0,NULL);
+    padInit(0);
+    padready=padPortOpen(0,0,padbuf);
+    gs=gsKit_init_global();
+    if(!gs) return 1;
+    gs->Mode=GS_MODE_NTSC; gs->Interlace=GS_INTERLACED; gs->Field=GS_FIELD;
+    gs->DoubleBuffering=GS_SETTING_ON; gs->ZBuffering=GS_SETTING_OFF;
+    dmaKit_init(D_CTRL_RELE_OFF,D_CTRL_MFD_OFF,D_CTRL_STS_UNSPEC,
+                D_CTRL_STD_OFF,D_CTRL_RCYC_8,1 << DMA_CHANNEL_GIF);
     dmaKit_chan_init(DMA_CHANNEL_GIF);
-    gsKit_init_screen(gs);
-    gsKit_mode_switch(gs, GS_ONESHOT);
-    while (1) {
-        gsKit_clear(gs, GS_SETREG_RGBAQ(110, 175, 210, 0x80, 0));
-        gsKit_queue_exec(gs);
-        gsKit_sync_flip(gs);
+    gsKit_init_screen(gs); gsKit_mode_switch(gs,GS_ONESHOT);
+    while(1) {
+        input();
+        gsKit_clear(gs,color(110,175,210));
+        scene();
+        gsKit_queue_exec(gs); gsKit_sync_flip(gs);
     }
     return 0;
 }
