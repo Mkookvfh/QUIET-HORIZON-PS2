@@ -179,6 +179,12 @@ static int chunk_touch(int cx,int cz) {
     cache[oldest]=(Chunk){1,cx,cz,tick};
     return oldest;
 }
+/* Distance tint approximates atmospheric haze on low-poly objects. */
+static u64 fog_color(float dist,int r,int g,int b) {
+    float t=(dist-8.0f)/12.0f;
+    if(t<0) t=0; if(t>0.85f) t=0.85f;
+    return color((int)(r+(150-r)*t),(int)(g+(190-g)*t),(int)(b+(190-b)*t));
+}
 static void scene_two(void) {
     ++tick;
     u64 path=color(204,185,143);
@@ -218,18 +224,18 @@ static void scene_two(void) {
         if(objects[i].type && (p.x< -90 || p.x>730 || p.y< -90 || p.y>570)) continue;
         if(objects[i].type==1) {
             if(dist<10) {
-                cube(x,0,z,.32f,1,.32f,color(130,92,60),color(96,67,45),color(115,78,48));
-                pyramid(x,.8f,z,1.8f,1.8f,color(53,120,72),color(82,153,83));
-                pyramid(x,1.7f,z,1.3f,1.3f,color(64,135,77),color(98,169,91));
+                cube(x,0,z,.32f,1,.32f,fog_color(dist,130,92,60),fog_color(dist,96,67,45),fog_color(dist,115,78,48));
+                pyramid(x,.8f,z,1.8f,1.8f,fog_color(dist,53,120,72),fog_color(dist,82,153,83));
+                pyramid(x,1.7f,z,1.3f,1.3f,fog_color(dist,64,135,77),fog_color(dist,98,169,91));
             } else {
                 pyramid(x,.5f,z,1.8f,2.4f,
-                    dist>16 ? color(91,143,116) : color(53,120,72),
-                    dist>16 ? color(119,163,130) : color(82,153,83));
+                    dist>16 ? fog_color(dist,91,143,116) : fog_color(dist,53,120,72),
+                    dist>16 ? fog_color(dist,119,163,130) : fog_color(dist,82,153,83));
             }
         } else if(objects[i].type==2) {
-            cube(x,0,z,1.8f,.35f,1.8f,color(172,183,180),color(95,112,113),color(130,146,145));
-            cube(x,.35f,z,.8f,1.4f,.8f,color(184,193,188),color(103,123,125),color(143,159,157));
-            pyramid(x,1.75f,z,1.1f,.5f,color(94,135,140),color(144,181,182));
+            cube(x,0,z,1.8f,.35f,1.8f,fog_color(dist,172,183,180),fog_color(dist,95,112,113),fog_color(dist,130,146,145));
+            cube(x,.35f,z,.8f,1.4f,.8f,fog_color(dist,184,193,188),fog_color(dist,103,123,125),fog_color(dist,143,159,157));
+            pyramid(x,1.75f,z,1.1f,.5f,fog_color(dist,94,135,140),fog_color(dist,144,181,182));
         } else character(x,z);
     }
 }
