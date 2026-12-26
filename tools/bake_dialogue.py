@@ -84,6 +84,12 @@ for i, mission in enumerate(missions["missions"]):
     if mission["map"] != i + 1 or mission["type"] != i or mission["target"] != (3 if i == 0 else 1):
         raise ValueError("Unsupported legacy mission layout")
 
+ending_rows = []
+for choice in story.get("ending_choices", []):
+    ending_rows.append((add_line(choice["label"]), add_line(choice["result"])))
+if len(ending_rows) != 2:
+    raise ValueError("Expected exactly two ending choices")
+
 runs = []
 offsets = [0]
 for line in lines:
@@ -129,12 +135,6 @@ out.append(
     )
 )
 Path("src/dialogue_text.h").write_text("\n".join(out) + "\n")
-
-ending_rows = []
-for choice in story.get("ending_choices", []):
-    ending_rows.append((add_line(choice["label"]), add_line(choice["result"])))
-if len(ending_rows) != 2:
-    raise ValueError("Expected exactly two ending choices")
 
 story_out = [
     "/* Generated story/NPC/quest data. Text IDs index dialogue_text.h. */",
