@@ -1,5 +1,5 @@
 EE_BIN = QUIET.ELF
-EE_OBJS = src/main.o src/audio.o
+EE_OBJS = src/main.o src/audio.o src/photo.o
 EE_INCS += -I$(GSKIT)/include -I$(PS2SDK)/ee/rpc/audsrv/include
 EE_LDFLAGS += -L$(GSKIT)/lib
 EE_LIBS += -lgskit -ldmakit -lpad -lmc -laudsrv -lm
