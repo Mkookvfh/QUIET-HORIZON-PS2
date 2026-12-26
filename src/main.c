@@ -804,8 +804,8 @@ int main(void) {
             gsKit_prim_sprite(gs,243,425,247,429,1,white);
             gsKit_prim_sprite(gs,282,411,397,431,1,near_item>=0 ? color(245,188,62) : door_open ? color(70,195,110) : color(220,170,80));
         }
-        if(level==1) dialogue_hud();
-        if(level==2 && arrival_frames>0) {
+        dialogue_hud();
+        if(level>=2 && arrival_frames>0) {
             gsKit_prim_sprite(gs,180,58,460,100,1,color(25,48,57));
             hud_text(232,72,"LEVEL",2,color(235,245,235));
             fps_digit(310,72,level,color(255,220,120));
