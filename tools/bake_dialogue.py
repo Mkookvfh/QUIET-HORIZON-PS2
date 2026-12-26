@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFont, features
 
 if not features.check_feature("raqm"):
     raise RuntimeError("Pillow must support libraqm for Thai shaping")
-font = ImageFont.truetype("/usr/share/fonts/truetype/tlwg/Garuda.ttf", 22, layout_engine=ImageFont.Layout.RAQM)
+font = ImageFont.truetype("/usr/share/fonts/opentype/tlwg/Garuda.otf", 22, layout_engine=ImageFont.Layout.RAQM)
 data = json.loads(Path("data/dialogue.json").read_text(encoding="utf-8"))
 lines = data["lines"]
 runs = []
