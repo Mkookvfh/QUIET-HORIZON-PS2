@@ -69,7 +69,7 @@ for quest in quests:
         {"collect": 0, "photo": 1, "deliver": 2}[quest["type"]],
         quest["target_count"],
         add_line(quest["title"]), add_line(quest["objective"]),
-        add_line(quest["title"]),
+        add_line(quest["completion_line"]),
     ))
 
 if len(missions["missions"]) != 3 or len(chapter_rows) != 5 or len(npc_rows) != 8 or len(quest_rows) != 8:
