@@ -32,3 +32,24 @@ jobs:
         with:
           name: quiet-horizon-elf
           path: QUIET.ELF
+  disc:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: quiet-horizon-elf
+          path: disc
+      - name: Create PS2 disc image
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y genisoimage
+          python3 tools/make_chunks.py
+          mv CHUNKS.BIN disc/
+          printf 'BOOT2 = cdrom0:\\QUIET.ELF;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n' > disc/SYSTEM.CNF
+          genisoimage -iso-level 2 -V QUIET_HORIZON -o QUIET_HORIZON.iso disc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quiet-horizon-iso
+          path: QUIET_HORIZON.iso
