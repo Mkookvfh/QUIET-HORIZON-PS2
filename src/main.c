@@ -6,6 +6,8 @@
 #include <libpad.h>
 #include <math.h>
 #include <string.h>
+#include <stdio.h>
+#include <libcdvd.h>
 #include "ground_texture.h"
 
 typedef struct { float x,y,z; } V;
@@ -161,22 +163,38 @@ static void ground_tile(float x,float z) {
 #define CHUNK_SIZE 6
 #define CHUNK_GRID 4
 #define CHUNK_CACHE 9
-typedef struct { int valid,cx,cz,age; } Chunk;
+typedef struct { float x,z; int type; } MapObject;
+typedef struct { int valid,cx,cz,age,n; MapObject obj[4]; } Chunk;
 static Chunk cache[CHUNK_CACHE];
 static int tick;
+static FILE *mapfile;
+static void open_map(void) {
+    mapfile=fopen("cdrom0:\\CHUNKS.BIN;1","rb");
+    if(!mapfile) mapfile=fopen("host:CHUNKS.BIN","rb");
+    if(!mapfile) mapfile=fopen("CHUNKS.BIN","rb");
+}
 static int chunk_visible(float x,float z) {
     P p=project(v(x+3,0,z+3));
     return p.x>-180 && p.x<820 && p.y>-120 && p.y<600;
 }
+/* Fixed-size records: 16 chunks, each with up to 4 objects. */
 static int chunk_touch(int cx,int cz) {
     int oldest=0;
     for(int i=0;i<CHUNK_CACHE;i++) {
         if(cache[i].valid && cache[i].cx==cx && cache[i].cz==cz) {
             cache[i].age=tick; return i;
         }
-        if(!cache[i].valid || cache[i].age<cache[oldest].age) oldest=i;
+        if(!cache[i].valid || (cache[oldest].valid && cache[i].age<cache[oldest].age)) oldest=i;
     }
-    cache[oldest]=(Chunk){1,cx,cz,tick};
+    Chunk *c=&cache[oldest];
+    memset(c,0,sizeof(*c)); c->cx=cx; c->cz=cz; c->age=tick;
+    if(!mapfile) open_map();
+    int n=0;
+    if(mapfile && fseek(mapfile,(cz*CHUNK_GRID+cx)*sizeof(int)*13,SEEK_SET)==0 &&
+       fread(&n,sizeof(int),1,mapfile)==1 && n>=0 && n<=4 &&
+       fread(c->obj,sizeof(MapObject),4,mapfile)==4) {
+        c->n=n; c->valid=1;
+    }
     return oldest;
 }
 /* Distance tint approximates atmospheric haze on low-poly objects. */
@@ -187,6 +205,10 @@ static u64 fog_color(float dist,int r,int g,int b) {
 }
 static void scene_two(void) {
     ++tick;
+    int pcx=(int)floorf((px+12)/CHUNK_SIZE), pcz=(int)floorf((pz+12)/CHUNK_SIZE);
+    /* Preload immediate neighbors; no scene transition or loading screen. */
+    for(int cx=pcx-1;cx<=pcx+1;cx++) for(int cz=pcz-1;cz<=pcz+1;cz++)
+        if(cx>=0 && cx<CHUNK_GRID && cz>=0 && cz<CHUNK_GRID) chunk_touch(cx,cz);
     u64 path=color(204,185,143);
     int visible[CHUNK_GRID][CHUNK_GRID]={0};
     for(int cx=0;cx<CHUNK_GRID;cx++) for(int cz=0;cz<CHUNK_GRID;cz++) {
@@ -202,15 +224,11 @@ static void scene_two(void) {
     }
     quad(v(-1.5f,.01f,-12),v(1.5f,.01f,-12),v(1.5f,.01f,12),v(-1.5f,.01f,12),path);
     count=0;
-    for(int i=-4;i<=4;i++) {
-        float z=i*2.5f;
-        int cz=(int)((z+12)/CHUNK_SIZE);
-        if(cz>=0 && cz<CHUNK_GRID) {
-            if(visible[1][cz]) add(-5,z,1);
-            if(visible[2][cz]) add(5,z,1);
-        }
+    for(int i=0;i<CHUNK_CACHE;i++) {
+        Chunk *c=&cache[i];
+        if(!c->valid || !visible[c->cx][c->cz]) continue;
+        for(int j=0;j<c->n;j++) add(c->obj[j].x,c->obj[j].z,c->obj[j].type);
     }
-    if(visible[2][0]) add(0,-8,2);
     add(px,pz,0);
     for(int i=1;i<count;i++) {
         Object a=objects[i]; int j=i-1;
@@ -357,6 +375,7 @@ int main(void) {
     padmod_result=SifLoadModule("rom0:PADMAN",0,NULL);
     init_result=padInit(0);
     padready=padPortOpen(0,0,padbuf);
+    cdInit(CDVD_INIT_INIT);
     gs=gsKit_init_global();
     if(!gs) return 1;
     gs->Mode=GS_MODE_NTSC; gs->Interlace=GS_INTERLACED; gs->Field=GS_FIELD;
