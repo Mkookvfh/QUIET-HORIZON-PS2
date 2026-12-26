@@ -4,12 +4,14 @@
 #include <sifrpc.h>
 #include <loadfile.h>
 #include <libpad.h>
+#include <libmc.h>
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
 #include <time.h>
 #include <libcdvd.h>
 #include "ground_texture.h"
+typedef struct { int type,map,target,text; } Mission;
 #include "dialogue_text.h"
 
 typedef struct { float x,y,z; } V;
@@ -66,6 +68,8 @@ static float traveled=0;
 static int near_door=0, door_open=0, action_pressed=0;
 static int level=1;
 static int arrival_frames=0;
+static int journal=0, mission_index=0, photo_taken=0, delivered=0, notice=0, notice_frames=0;
+static int mc_ready=0;
 static const float item_x[3]={-1.0f,1.0f,-1.0f};
 static const float item_z[3]={-5.0f,0.5f,4.0f};
 static int collected[3]={0,0,0}, item_count=0, near_item=-1, mission_done=0;
@@ -228,7 +232,7 @@ static void npc_draw(float x,float z) {
     facing=old_facing; moving=old_moving;
 }
 static void dialogue_text(int id,int x,int y,u64 ink) {
-    if(id<0 || id>=11) return;
+    if(id<0 || id>=UI_TEXT_START+9) return;
     for(unsigned int i=text_offsets[id];i<text_offsets[id+1];i++) {
         TextRun r=text_runs[i];
         gsKit_prim_sprite(gs,x+r.x,y+r.y,x+r.x+r.w,y+r.y+1,1,ink);
@@ -261,7 +265,7 @@ static void dialogue_hud(void) {
 /* Collision geometry matches the visible scene. */
 static int blocked(float x,float z) {
     const float radius=.28f;
-    if(level==2) {
+    if(level>=2) {
 #if FX_WATER
         if(x>7.8f) return 1;
 #endif
@@ -389,10 +393,15 @@ static void scene_two(void) {
     }
 #endif
     count=0;
+    if(level==3) add(0,-8,9);
     for(int i=0;i<CHUNK_CACHE;i++) {
         Chunk *c=&cache[i];
         if(!c->valid || !visible[c->cx][c->cz]) continue;
-        for(int j=0;j<c->n;j++) add(c->obj[j].x,c->obj[j].z,c->obj[j].type);
+        for(int j=0;j<c->n;j++) {
+            MapObject o=c->obj[j];
+            if(level==3 && o.type==2) { o.x=0; o.z=-8; }
+            add(o.x,o.z,o.type);
+        }
     }
     add(px,pz,0);
     for(int i=1;i<count;i++) {
@@ -423,11 +432,12 @@ static void scene_two(void) {
             cube(x,0,z,1.8f,.35f,1.8f,fog_color(dist,172,183,180),fog_color(dist,95,112,113),fog_color(dist,130,146,145));
             cube(x,.35f,z,.8f,1.4f,.8f,fog_color(dist,184,193,188),fog_color(dist,103,123,125),fog_color(dist,143,159,157));
             pyramid(x,1.75f,z,1.1f,.5f,fog_color(dist,94,135,140),fog_color(dist,144,181,182));
-        } else character(x,z);
+        } else if(objects[i].type==9) npc_draw(x,z);
+        else character(x,z);
     }
 }
 static void scene(void) {
-    if(level==2) { scene_two(); return; }
+    if(level>=2) { scene_two(); return; }
     u64 grass=color(111,174,104), path=color(211,184,130);
     for(int x=-24;x<24;x+=2) for(int z=-24;z<24;z+=2) {
         P p=project(v(x+1,0,z+1));
@@ -469,6 +479,108 @@ static void scene(void) {
         }
     }
 }
+
+/* Memory Card save: one versioned record, validated before restoring. */
+typedef struct {
+    unsigned int magic, version;
+    int level, mission, count, items[3], photo, delivery, done;
+    float x,z;
+} SaveData;
+static void notify(int id) { notice=id; notice_frames=150; }
+static int mc_wait(void) { int cmd=0,result=-1; mcSync(0,&cmd,&result); return result; }
+static void init_card(void) {
+    SifLoadModule("rom0:MCMAN",0,NULL);
+    SifLoadModule("rom0:MCSERV",0,NULL);
+    mc_ready=mcInit(MC_TYPE_MC)>=0;
+}
+static int card_present(void) {
+    if(!mc_ready) return 0;
+    int type=0,freeb=0,format=0;
+    if(mcGetInfo(0,0,&type,&freeb,&format)<0) return 0;
+    int res=mc_wait();
+    if(res==-1) {
+        if(mcGetInfo(0,0,&type,&freeb,&format)<0) return 0;
+        res=mc_wait();
+    }
+    return res>=0 && type==2 && format==1;
+}
+static void save_game(void) {
+    if(!card_present()) { notify(5); return; }
+    int r=mcMkdir(0,0,"/BESLES-00000QH");
+    if(r>=0) mc_wait();
+    int fd=mcOpen(0,0,"/BESLES-00000QH/PROGRESS",O_WRONLY|O_CREAT|O_TRUNC);
+    if(fd<0) { notify(5); return; }
+    fd=mc_wait();
+    if(fd<0) { notify(5); return; }
+    SaveData s={0x51485331,1,level,mission_index,item_count,{collected[0],collected[1],collected[2]},photo_taken,delivered,mission_done,px,pz};
+    int ok=0;
+    if(mcWrite(fd,&s,sizeof(s))>=0) ok=mc_wait()==sizeof(s);
+    if(mcClose(fd)>=0) { if(mc_wait()<0) ok=0; } else ok=0;
+    notify(ok ? 4 : 5);
+}
+static void load_game(void) {
+    if(!card_present()) { notify(5); return; }
+    int fd=mcOpen(0,0,"/BESLES-00000QH/PROGRESS",O_RDONLY);
+    if(fd<0) { notify(5); return; }
+    fd=mc_wait();
+    if(fd<0) { notify(5); return; }
+    SaveData s; int ok=0;
+    if(mcRead(fd,&s,sizeof(s))>=0) ok=mc_wait()==sizeof(s);
+    if(mcClose(fd)>=0) mc_wait();
+    if(!ok || s.magic!=0x51485331 || s.version!=1 || s.level<1 || s.level>3 ||
+       s.mission<0 || s.mission>3 || s.count<0 || s.count>3 ||
+       !isfinite(s.x) || !isfinite(s.z) || fabsf(s.x)>12 || fabsf(s.z)>12) { notify(5); return; }
+    level=s.level; mission_index=s.mission; item_count=s.count;
+    for(int i=0;i<3;i++) collected[i]=s.items[i]!=0;
+    photo_taken=s.photo!=0; delivered=s.delivery!=0; mission_done=s.done!=0;
+    px=s.x; pz=s.z; near_item=-1; near_door=0; dialogue_open=0; journal=0;
+    notify(6);
+}
+static int at_objective(void) {
+    if(level<2) return 0;
+    float dx=px, dz=pz+8;
+    return dx*dx+dz*dz<2.25f;
+}
+static void next_map(void) {
+    if(level>=3) return;
+    level++; mission_index=level-1;
+    px=0; pz=8; facing=2; moving=0; traveled=0;
+    mission_done=0; near_door=0; near_item=-1; npc_near=0;
+    dialogue_open=0; arrival_frames=180;
+}
+static void journal_hud(void) {
+    u64 white=color(242,245,238), gold=color(255,211,105);
+    if(notice_frames>0) {
+        gsKit_prim_sprite(gs,185,125,455,170,1,color(26,38,50));
+        dialogue_text(UI_TEXT_START+notice,205,130,gold);
+        --notice_frames;
+    }
+    if(!journal) return;
+    gsKit_prim_sprite(gs,60,80,580,405,1,color(26,38,50));
+    gsKit_prim_sprite(gs,65,85,575,89,1,gold);
+    dialogue_text(UI_TEXT_START+journal-1,85,100,gold);
+    if(journal==1) {
+        for(int i=0;i<3;i++) {
+            dialogue_text(missions[i].text,105,150+i*65,i==mission_index ? gold : white);
+            if(i<mission_index || (i==mission_index && mission_done))
+                dialogue_text(UI_TEXT_START+3,365,150+i*65,gold);
+        }
+    } else if(journal==2) {
+        /* Schematic map of the current 24x24 area. */
+        gsKit_prim_sprite(gs,170,150,470,360,1,color(62,105,75));
+        gsKit_prim_sprite(gs,300,150,340,360,1,color(190,166,115));
+        int tx=320+(int)(px*12), ty=255+(int)(pz*8);
+        gsKit_prim_sprite(gs,tx-5,ty-5,tx+5,ty+5,1,gold);
+        gsKit_prim_sprite(gs,315,183,325,193,1,color(245,100,70));
+    } else {
+        dialogue_text(missions[0].text,105,160,white);
+        fps_digit(365,165,item_count, gold);
+        if(photo_taken) dialogue_text(missions[1].text,105,220,white);
+        if(level==3 && !delivered) dialogue_text(missions[2].text,105,280,white);
+    }
+    hud_text(90,375,"L1",2,white); hud_text(160,375,"R1",2,white);
+}
+
 static void input(void) {
     struct padButtonStatus s;
     moving=0; idle_phase+=.045f;
@@ -497,6 +609,15 @@ static void input(void) {
     action_pressed=(b & PAD_CROSS) && !(previous_buttons & PAD_CROSS);
     unsigned int just=b & ~previous_buttons;
     previous_buttons=b;
+    if(just & PAD_START) { journal=journal ? 0 : 1; return; }
+    if(just & PAD_TRIANGLE) { journal=journal==2 ? 0 : 2; return; }
+    if(just & PAD_SQUARE) { journal=journal==3 ? 0 : 3; return; }
+    if(journal) {
+        if(just & PAD_CIRCLE) journal=0;
+        else if(just & PAD_L1) save_game();
+        else if(just & PAD_R1) load_game();
+        return;
+    }
     if(dialogue_open) {
         if(dialogue_reply) {
             if(just & (PAD_CROSS|PAD_CIRCLE)) { dialogue_open=0; dialogue_reply=0; }
@@ -546,12 +667,14 @@ static void input(void) {
         dialogue_open=1; dialogue_choice=0; dialogue_reply=0; moving=0;
     } else if(action_pressed && near_item>=0) {
         collected[near_item]=1; item_count++; near_item=-1;
+    } else if(action_pressed && level>=2 && at_objective()) {
+        if(level==2) photo_taken=1; else delivered=1;
+        mission_done=1;
+    } else if(action_pressed && level>=2 && mission_done) {
+        next_map();
     } else if(action_pressed && near_door) {
         if(mission_done) {
-            level=2; px=0; pz=8; facing=2;
-            arrival_frames=180; npc_near=0; dialogue_open=0;
-            near_door=0; near_item=-1; door_open=0; mission_done=0;
-            moving=0; traveled=0;
+            next_map(); door_open=0;
         } else {
             door_open=!door_open;
             if(item_count==3) mission_done=1;
@@ -565,6 +688,7 @@ int main(void) {
     init_result=padInit(0);
     padready=padPortOpen(0,0,padbuf);
     cdInit(CDVD_INIT_INIT);
+    init_card();
     gs=gsKit_init_global();
     if(!gs) return 1;
     gs->Mode=GS_MODE_NTSC; gs->Interlace=GS_INTERLACED; gs->Field=GS_FIELD;
@@ -640,6 +764,15 @@ int main(void) {
             fps_digit(310,72,2,color(255,220,120));
             --arrival_frames;
         }
+        if(level>=2 && mission_done && !journal) {
+            gsKit_prim_sprite(gs,195,58,445,120,1,color(35,135,75));
+            hud_text(215,68,"MISSION COMPLETE",2,color(235,255,235));
+        }
+        if(level>=2 && at_objective() && !mission_done && !journal) {
+            gsKit_prim_sprite(gs,180,400,460,445,1,color(26,38,50));
+            dialogue_text(UI_TEXT_START+7,205,405,color(255,211,105));
+        }
+        journal_hud();
         fps_hud();
         gsKit_queue_exec(gs); gsKit_sync_flip(gs);
     }
