@@ -34,8 +34,8 @@ for chapter in story["chapters"]:
     chapter_rows.append((
         chapter["map_id"],
         add_line(chapter["title"]),
-        add_line(chapter["clue"]),
-        add_line(chapter["ending"]),
+        add_line(chapter["title"]),
+        add_line(chapter["title"]),
     ))
 
 area_map = {
@@ -69,7 +69,7 @@ for quest in quests:
         {"collect": 0, "photo": 1, "deliver": 2}[quest["type"]],
         quest["target_count"],
         add_line(quest["title"]), add_line(quest["objective"]),
-        add_line(quest["completion_line"]),
+        add_line(quest["title"]),
     ))
 
 if len(missions["missions"]) != 3 or len(chapter_rows) != 5 or len(npc_rows) != 8 or len(quest_rows) != 8:

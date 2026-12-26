@@ -527,7 +527,7 @@ static int card_present(void) {
 }
 static void save_game(void) {
     if(!card_present()) { notify(5); return; }
-    int r=mcMkdir(0,0,"/BESLES-00000QH");
+    int r=mcMkDir(0,0,"/BESLES-00000QH");
     if(r>=0) mc_wait();
     int fd=mcOpen(0,0,"/BESLES-00000QH/PROGRESS",O_WRONLY|O_CREAT|O_TRUNC);
     if(fd<0) { notify(5); return; }
