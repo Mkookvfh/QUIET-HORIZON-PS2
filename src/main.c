@@ -14,6 +14,7 @@
 #include "ground_texture.h"
 typedef struct { int type,map,target,text; } Mission;
 #include "dialogue_text.h"
+#include "story_data.h"
 
 typedef struct { float x,y,z; } V;
 typedef struct { float x,y; } P;
@@ -219,9 +220,21 @@ static void character(float x,float z) {
 /* A wandering guide in the first level. Dialogue is baked from UTF-8 data. */
 static float npc_x=2.5f, npc_z=-1.0f;
 static int npc_near=0, dialogue_open=0, dialogue_choice=0, dialogue_reply=0;
+static int active_npc=0, near_npc=-1;
+static int npc_talk_count[8]={0};
+static int quest_status[8]={0}, quest_progress[8]={0}, near_quest=-1;
 static void npc_update(void) {
-    npc_z=-1.0f+1.5f*sinf(frame_no*.012f);
-    npc_near=level==1 && (px-npc_x)*(px-npc_x)+(pz-npc_z)*(pz-npc_z)<1.5f;
+    near_npc=-1; near_quest=-1;
+    for(int i=0;i<8;i++) {
+        if(story_npcs[i].map_id!=level) continue;
+        float dx=px-story_npcs[i].x, dz=pz-story_npcs[i].z;
+        if(dx*dx+dz*dz<2.0f) near_npc=i;
+        if(quest_status[i]==1) {
+            dx=px-(story_npcs[i].x+2.5f); dz=pz-story_npcs[i].z;
+            if(dx*dx+dz*dz<1.8f) near_quest=i;
+        }
+    }
+    npc_near=near_npc>=0;
 }
 static void npc_draw(float x,float z) {
     /* Reuse the four-direction rig; restore player state immediately. */
@@ -233,7 +246,7 @@ static void npc_draw(float x,float z) {
     facing=old_facing; moving=old_moving;
 }
 static void dialogue_text(int id,int x,int y,u64 ink) {
-    if(id<0 || id>=UI_TEXT_START+10) return;
+    if(id<0 || id>=STORY_TEXT_COUNT) return;
     for(unsigned int i=text_offsets[id];i<text_offsets[id+1];i++) {
         TextRun r=text_runs[i];
         gsKit_prim_sprite(gs,x+r.x,y+r.y,x+r.x+r.w,y+r.y+1,1,ink);
@@ -250,13 +263,17 @@ static void dialogue_hud(void) {
     }
     gsKit_prim_sprite(gs,35,280,605,465,1,color(26,38,50));
     gsKit_prim_sprite(gs,40,285,600,288,1,gold);
-    dialogue_text(0,58,292,gold);
+    dialogue_text(story_npcs[active_npc].name,58,292,gold);
     if(dialogue_reply) {
-        dialogue_text(dlg_responses[dialogue_choice],58,333,white);
+        int line=quest_status[active_npc]==2 ? side_quests[active_npc].completion :
+                 side_quests[active_npc].objective;
+        dialogue_text(line,58,333,white);
         dialogue_text(10,58,410,gold);
     } else {
-        int state=item_count>=3 ? 2 : item_count>0 ? 1 : 0;
-        dialogue_text(dlg_greetings[state],58,327,white);
+        int line=quest_status[active_npc]==0 ? story_npcs[active_npc].first :
+                 quest_status[active_npc]==1 ? side_quests[active_npc].title :
+                 story_npcs[active_npc].after_quest;
+        dialogue_text(line,58,327,white);
         for(int i=0;i<2;i++) {
             if(i==dialogue_choice) gsKit_prim_sprite(gs,54,366+i*40,586,404+i*40,1,color(60,78,91));
             dialogue_text(dlg_choices[i],72,369+i*40,i==dialogue_choice ? gold : white);
@@ -394,7 +411,8 @@ static void scene_two(void) {
     }
 #endif
     count=0;
-    if(level==3) add(0,-8,9);
+    for(int i=0;i<8;i++)
+        if(story_npcs[i].map_id==level) add(story_npcs[i].x,story_npcs[i].z,9+i);
     for(int i=0;i<CHUNK_CACHE;i++) {
         Chunk *c=&cache[i];
         if(!c->valid || !visible[c->cx][c->cz]) continue;
@@ -433,7 +451,7 @@ static void scene_two(void) {
             cube(x,0,z,1.8f,.35f,1.8f,fog_color(dist,172,183,180),fog_color(dist,95,112,113),fog_color(dist,130,146,145));
             cube(x,.35f,z,.8f,1.4f,.8f,fog_color(dist,184,193,188),fog_color(dist,103,123,125),fog_color(dist,143,159,157));
             pyramid(x,1.75f,z,1.1f,.5f,fog_color(dist,94,135,140),fog_color(dist,144,181,182));
-        } else if(objects[i].type==9) npc_draw(x,z);
+        } else if(objects[i].type>=9 && objects[i].type<17) npc_draw(x,z);
         else character(x,z);
     }
 }
@@ -452,6 +470,8 @@ static void scene(void) {
         add(4+(i*i%3),i*2.5f,1);
     }
     add(-2,7,2);
+    for(int i=0;i<8;i++)
+        if(story_npcs[i].map_id==1) add(story_npcs[i].x,story_npcs[i].z,9+i);
     for(int i=0;i<3;i++) if(!collected[i]) add(item_x[i],item_z[i],3+i);
     add(px,pz,0);
     for(int i=1;i<count;i++) {
@@ -469,7 +489,7 @@ static void scene(void) {
             cube(x,0,z,2,1.5f,2,color(238,205,154),color(181,144,104),color(221,179,129));
             pyramid(x,1.5f,z,2.5f,1,color(151,74,53),color(195,99,66));
             cube(x,0,z+1.02f,.55f,1,.06f,door_open ? color(44,38,32) : color(107,76,54),color(90,60,43),door_open ? color(44,38,32) : color(116,80,51));
-        } else if(objects[i].type==9) {
+        } else if(objects[i].type>=9 && objects[i].type<17) {
             npc_draw(x,z);
         } else if(objects[i].type>=3) {
             float bob=.12f*sinf(idle_phase*2);
@@ -528,7 +548,7 @@ static void load_game(void) {
     SaveData s; int ok=0;
     if(mcRead(fd,&s,sizeof(s))>=0) ok=mc_wait()==sizeof(s);
     if(mcClose(fd)>=0) mc_wait();
-    if(!ok || s.magic!=0x51485331 || s.version!=1 || s.level<1 || s.level>3 ||
+    if(!ok || s.magic!=0x51485331 || s.version!=1 || s.level<1 || s.level>5 ||
        s.mission<0 || s.mission>3 || s.count<0 || s.count>3 ||
        !isfinite(s.x) || !isfinite(s.z) || fabsf(s.x)>12 || fabsf(s.z)>12) { notify(5); return; }
     level=s.level; mission_index=s.mission; item_count=s.count;
@@ -543,8 +563,9 @@ static int at_objective(void) {
     return dx*dx+dz*dz<2.25f;
 }
 static void next_map(void) {
-    if(level>=3) return;
-    level++; mission_index=level-1;
+    if(level>=5) return;
+    level++;
+    mission_index=level<=3 ? level-1 : 3;
     px=0; pz=8; facing=2; moving=0; traveled=0;
     mission_done=0; near_door=0; near_item=-1; npc_near=0;
     dialogue_open=0; arrival_frames=180;
@@ -561,11 +582,13 @@ static void journal_hud(void) {
     gsKit_prim_sprite(gs,65,85,575,89,1,gold);
     dialogue_text(UI_TEXT_START+journal-1,85,100,gold);
     if(journal==1) {
-        for(int i=0;i<3;i++) {
-            dialogue_text(missions[i].text,105,150+i*65,i==mission_index ? gold : white);
-            if(i<mission_index || (i==mission_index && mission_done))
-                dialogue_text(UI_TEXT_START+3,365,150+i*65,gold);
+        for(int i=0;i<5;i++) {
+            dialogue_text(story_chapters[i].title,105,135+i*48,
+                          i+1>level ? color(105,110,115) : i+1==level ? gold : white);
+            if(i+1<level || (i+1==level && mission_done))
+                gsKit_prim_sprite(gs,520,139+i*48,535,151+i*48,1,color(70,195,110));
         }
+        dialogue_text(story_chapters[level-1].clue,85,350,gold);
     } else if(journal==2) {
         /* Schematic map of the current 24x24 area. */
         gsKit_prim_sprite(gs,170,150,470,360,1,color(62,105,75));
@@ -573,20 +596,30 @@ static void journal_hud(void) {
         int tx=320+(int)(px*12), ty=255+(int)(pz*8);
         gsKit_prim_sprite(gs,tx-5,ty-5,tx+5,ty+5,1,gold);
         gsKit_prim_sprite(gs,315,183,325,193,1,color(245,100,70));
-    } else {
+    } else if(journal==3) {
         dialogue_text(missions[0].text,105,160,white);
         fps_digit(365,165,item_count, gold);
         if(photo_taken) dialogue_text(missions[1].text,105,220,white);
-        if(level==3 && !delivered) dialogue_text(missions[2].text,105,280,white);
+        if(delivered) dialogue_text(missions[2].text,105,280,white);
+    } else if(journal==4) {
+        for(int i=0;i<8;i++) {
+            int y=125+i*29;
+            int unlocked=side_quests[i].chapter_unlock<=level;
+            dialogue_text(side_quests[i].title,88,y,
+                !unlocked ? color(105,110,115) : quest_status[i]==2 ? color(115,220,145) : white);
+            gsKit_prim_sprite(gs,535,y+2,548,y+14,1,
+                quest_status[i]==2 ? color(70,195,110) :
+                quest_status[i]==1 ? gold : color(75,85,95));
+        }
     }
-    dialogue_text(UI_TEXT_START+9,85,365,white);
+    dialogue_text(UI_TEXT_START+9,85,385,white);
 }
 
 static void input(void) {
     struct padButtonStatus s;
     moving=0; idle_phase+=.045f;
     padreadok=0; pressed=0; action_pressed=0; read_result=-1;
-    if(!padready) return;
+    if(!padready) { npc_update(); return; }
     int state=padGetState(0,0);
     padstate=state;
     if(state==PAD_STATE_DISCONN) { analog_attempted=0; previous_buttons=0; }
@@ -604,7 +637,7 @@ static void input(void) {
     /* Read digital input first; do not block on analog mode negotiation. */
     memset(&s,0,sizeof(s));
     read_result=padRead(0,0,&s);
-    if(read_result<=0) return;
+    if(read_result<=0) { npc_update(); return; }
     padreadok=1;
     unsigned int b=0xffff ^ s.btns;
     action_pressed=(b & PAD_CROSS) && !(previous_buttons & PAD_CROSS);
@@ -613,6 +646,7 @@ static void input(void) {
     if(just & PAD_START) { journal=journal ? 0 : 1; return; }
     if(just & PAD_TRIANGLE) { journal=journal==2 ? 0 : 2; return; }
     if(just & PAD_SQUARE) { journal=journal==3 ? 0 : 3; return; }
+    if(just & PAD_L2) { journal=journal==4 ? 0 : 4; return; }
     if(journal) {
         if(just & PAD_CIRCLE) journal=0;
         else if(just & PAD_L1) save_game();
@@ -627,7 +661,14 @@ static void input(void) {
             if(just & PAD_CIRCLE) dialogue_open=0;
             else if(just & PAD_CROSS) {
                 if(dialogue_choice==1) dialogue_open=0;
-                else dialogue_reply=1;
+                else {
+                    if(quest_status[active_npc]==0) quest_status[active_npc]=1;
+                    else if(quest_status[active_npc]==1 &&
+                            quest_progress[active_npc]>=side_quests[active_npc].target)
+                        quest_status[active_npc]=2;
+                    npc_talk_count[active_npc]++;
+                    dialogue_reply=1;
+                }
             }
         }
         return;
@@ -665,7 +706,12 @@ static void input(void) {
     }
     npc_update();
     if(action_pressed && npc_near) {
+        active_npc=near_npc;
         dialogue_open=1; dialogue_choice=0; dialogue_reply=0; moving=0;
+    } else if(action_pressed && near_quest>=0) {
+        if(quest_progress[near_quest]<side_quests[near_quest].target)
+            quest_progress[near_quest]++;
+        near_quest=-1;
     } else if(action_pressed && near_item>=0) {
         collected[near_item]=1; item_count++; near_item=-1;
     } else if(action_pressed && level>=2 && !mission_done && at_objective()) {
@@ -744,7 +790,7 @@ int main(void) {
             hud_text(302,90,"3/3",2,color(255,222,115));
         }
         }
-        if(near_door || near_item>=0) {
+        if(near_door || near_item>=0 || npc_near || near_quest>=0) {
             gsKit_prim_sprite(gs,225,400,415,442,1,color(35,45,54));
             gsKit_prim_sprite(gs,237,407,267,435,1,color(75,145,225));
             u64 white=color(255,255,255);
@@ -762,7 +808,7 @@ int main(void) {
         if(level==2 && arrival_frames>0) {
             gsKit_prim_sprite(gs,180,58,460,100,1,color(25,48,57));
             hud_text(232,72,"LEVEL",2,color(235,245,235));
-            fps_digit(310,72,2,color(255,220,120));
+            fps_digit(310,72,level,color(255,220,120));
             --arrival_frames;
         }
         if(flash_frames>0) { gsKit_prim_sprite(gs,0,0,640,480,1,color(255,255,255)); --flash_frames; }

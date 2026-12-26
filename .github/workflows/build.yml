@@ -17,7 +17,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dialogue-header
-          path: src/dialogue_text.h
+          path: |
+            src/dialogue_text.h
+            src/story_data.h
   build:
     needs: dialogue
     runs-on: ubuntu-latest
