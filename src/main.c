@@ -108,16 +108,8 @@ static void input(void) {
     if(!padready) return;
     int state=padGetState(0,0);
     padstate=state;
-    if(state!=PAD_STATE_STABLE) {
-        analog_requested=0;
-        return;
-    }
-    if(!analog_requested && state==PAD_STATE_STABLE) {
-        if(padSetMainMode(0,0,PAD_MMODE_DUALSHOCK,PAD_MMODE_LOCK)) {
-            analog_requested=1;
-            return;
-        }
-    }
+    if(state!=PAD_STATE_STABLE && state!=PAD_STATE_FINDCTP1) return;
+    /* Read digital input first; do not block on analog mode negotiation. */
     memset(&s,0,sizeof(s));
     if(padRead(0,0,&s)<=0) return;
     padreadok=1;
@@ -129,7 +121,7 @@ static void input(void) {
     if(b & PAD_RIGHT) { dx+=1; dz-=1; }
     if(b & PAD_LEFT) { dx-=1; dz+=1; }
     float ax=(int)s.ljoy_h-128, ay=(int)s.ljoy_v-128;
-    if(fabsf(ax)>24 || fabsf(ay)>24) { dx+=(ax-ay)/100; dz+=(-ax-ay)/100; }
+    if(s.mode == 0x7 && (fabsf(ax)>24 || fabsf(ay)>24)) { dx+=(ax-ay)/100; dz+=(-ax-ay)/100; }
     float len=sqrtf(dx*dx+dz*dz);
     if(len>0) {
         pressed=1;
