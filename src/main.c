@@ -849,6 +849,7 @@ int main(void) {
     init_result=padInit(0);
     padready=padPortOpen(0,0,padbuf);
     cdInit(CDVD_INIT_INIT);
+    load_map(); /* Read map data before the music thread starts using the disc. */
     audio_init(); /* Audio failure is non-fatal; gameplay remains available. */
     init_card();
     gs=gsKit_init_global();
