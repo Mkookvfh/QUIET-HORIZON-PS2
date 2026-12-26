@@ -77,7 +77,12 @@ jobs:
           sudo apt-get install -y genisoimage
           python3 tools/make_chunks.py
           mv CHUNKS.BIN disc/
+          mkdir -p disc/AUDIO
+          python3 tools/generate_audio_assets.py disc/AUDIO
           test -s disc/AUDSRV.IRX
+          test -s disc/AUDIO/FOREST.PCM
+          test -s disc/AUDIO/WATERFALL.PCM
+          test -s disc/AUDIO/MOUNTAIN.PCM
           printf 'BOOT2 = cdrom0:\\QUIET.ELF;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n' > disc/SYSTEM.CNF
           genisoimage -iso-level 2 -V QUIET_HORIZON -o QUIET_HORIZON.iso disc
       - uses: actions/upload-artifact@v4
