@@ -78,7 +78,11 @@ static u64 lit(int r,int g,int b) {
 #endif
 }
 static void screen_tri(float ax,float ay,float bx,float by,float cx,float cy,u64 a,u64 b,u64 c) {
+#if FX_VERTEX_LIGHT
     gsKit_prim_triangle_gouraud(gs,ax,ay,bx,by,cx,cy,1,a,b,c);
+#else
+    gsKit_prim_triangle(gs,ax,ay,bx,by,cx,cy,1,a);
+#endif
 }
 static void sky(void) {
 #if FX_SKY
