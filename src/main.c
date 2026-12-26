@@ -787,7 +787,7 @@ static void input(void) {
         float moved=sqrtf((px-oldx)*(px-oldx)+(pz-oldz)*(pz-oldz));
         traveled+=moved; if(traveled>10) traveled=0;
         footstep_distance+=moved;
-        if(footstep_distance>=.62f) {
+        if(footstep_distance>=1.25f) {
             int surface=(level==3 || level>=4) ? AUDIO_SURFACE_STONE :
                         (fabsf(px)<1.8f ? AUDIO_SURFACE_DIRT : AUDIO_SURFACE_GRASS);
             audio_footstep(surface);
