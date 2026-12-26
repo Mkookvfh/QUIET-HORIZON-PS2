@@ -13,7 +13,8 @@ typedef struct { float x,z; int type; } Object;
 static GSGLOBAL *gs;
 static float px=0, pz=0, facing=1;
 static unsigned char padbuf[256] __attribute__((aligned(64)));
-static int padready=0, analog_requested=0;
+static int padready=0, analog_requested=0, padstate=0, padreadok=0, pressed=0;
+static float traveled=0;
 static u64 color(int r,int g,int b) { return GS_SETREG_RGBAQ(r,g,b,0x80,0); }
 static P project(V v) {
     float x=v.x-px, z=v.z-pz;
@@ -77,9 +78,11 @@ static void scene(void) {
 }
 static void input(void) {
     struct padButtonStatus s;
+    padreadok=0; pressed=0;
     if(!padready) return;
     int state=padGetState(0,0);
-    if(state!=PAD_STATE_STABLE && state!=PAD_STATE_FINDCTP1) {
+    padstate=state;
+    if(state!=PAD_STATE_STABLE) {
         analog_requested=0;
         return;
     }
@@ -91,7 +94,9 @@ static void input(void) {
     }
     memset(&s,0,sizeof(s));
     if(padRead(0,0,&s)<=0) return;
+    padreadok=1;
     unsigned int b=0xffff ^ s.btns;
+    pressed=(b & (PAD_UP|PAD_DOWN|PAD_LEFT|PAD_RIGHT)) != 0;
     float dx=0,dz=0;
     if(b & PAD_UP) { dx-=1; dz-=1; }
     if(b & PAD_DOWN) { dx+=1; dz+=1; }
@@ -101,7 +106,9 @@ static void input(void) {
     if(fabsf(ax)>24 || fabsf(ay)>24) { dx+=(ax-ay)/100; dz+=(-ax-ay)/100; }
     float len=sqrtf(dx*dx+dz*dz);
     if(len>0) {
+        pressed=1;
         px+=dx/len*.07f; pz+=dz/len*.07f;
+        traveled+=.07f; if(traveled>10) traveled=0;
         if(px>12) px=12; if(px< -12) px=-12;
         if(pz>12) pz=12; if(pz< -12) pz=-12;
     }
@@ -124,6 +131,14 @@ int main(void) {
         input();
         gsKit_clear(gs,color(110,175,210));
         scene();
+        /* Debug HUD: red = no pad, yellow = waiting, green = readable;
+           white = movement input, blue bar = accumulated movement. */
+        u64 status= !padready ? color(220,50,50) :
+                    !padreadok ? color(240,190,40) : color(50,210,90);
+        gsKit_prim_sprite(gs,12,12,42,42,1,status);
+        gsKit_prim_sprite(gs,48,12,78,42,1,pressed ? color(255,255,255) : color(55,65,75));
+        gsKit_prim_sprite(gs,12,48,212,58,1,color(45,55,65));
+        if(traveled>0) gsKit_prim_sprite(gs,12,48,12+traveled*20,58,1,color(70,155,255));
         gsKit_queue_exec(gs); gsKit_sync_flip(gs);
     }
     return 0;
