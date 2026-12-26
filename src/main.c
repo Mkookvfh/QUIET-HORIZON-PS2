@@ -184,8 +184,14 @@ static P project(V v) {
     P p={320+(x-z)*24, 282+(x+z)*12-v.y*34};
     return p;
 }
+static int projection_hidden(P p) {
+    return p.x < -9000.0f || p.y < -9000.0f;
+}
 static void tri(V a,V b,V c,u64 col) {
     P p=project(a),q=project(b),r=project(c);
+    /* Do not submit triangles with vertices behind the camera near-plane.
+       A sentinel coordinate here used to stretch terrain across the screen. */
+    if(projection_hidden(p) || projection_hidden(q) || projection_hidden(r)) return;
     gsKit_prim_triangle(gs,p.x,p.y,q.x,q.y,r.x,r.y,1,col);
 }
 static V v(float x,float y,float z) { V a={x,y,z}; return a; }
@@ -483,6 +489,9 @@ static void add(float x,float z,int type) { objects[count++]=(Object){x,z,type};
 static void ground_tile(float x,float z) {
     P a=project(v(x,0,z)), b=project(v(x+2,0,z));
     P c=project(v(x+2,0,z+2)), d=project(v(x,0,z+2));
+    /* Textured GS triangles bypass tri(), so reject near-plane crossings here too. */
+    if(projection_hidden(a) || projection_hidden(b) ||
+       projection_hidden(c) || projection_hidden(d)) return;
     u64 white=lit(128,128,128);
     gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,0,0,b.x,b.y,32,0,c.x,c.y,32,32,1,white);
     gsKit_prim_triangle_texture(gs,&ground,a.x,a.y,0,0,c.x,c.y,32,32,d.x,d.y,0,32,1,white);
@@ -543,6 +552,8 @@ static void water_tile(float x,float z) {
 #if FX_WATER
     P a=project(v(x,.035f,z)), b=project(v(x+2,.035f,z));
     P c=project(v(x+2,.035f,z+2)), d=project(v(x,.035f,z+2));
+    if(projection_hidden(a) || projection_hidden(b) ||
+       projection_hidden(c) || projection_hidden(d)) return;
     float u=(frame_no/3)%32;
     u64 tint=lit(128,128,128);
     gsKit_prim_triangle_texture(gs,&water,a.x,a.y,u,0,b.x,b.y,u+32,0,c.x,c.y,u+32,32,1,tint);
