@@ -166,8 +166,9 @@ static void ground_tile(float x,float z) {
 typedef struct { float x,z; int type; } MapObject;
 typedef struct { int valid,cx,cz,age,n; MapObject obj[4]; } Chunk;
 static Chunk cache[CHUNK_CACHE];
-static int map_loaded=0;
+static int map_loaded=0, map_attempted=0;
 static void load_map(void) {
+    map_attempted=1;
     FILE *f=fopen("cdrom0:\\CHUNKS.BIN;1","rb");
     if(!f) f=fopen("host:CHUNKS.BIN","rb");
     if(!f) f=fopen("CHUNKS.BIN","rb");
@@ -196,7 +197,7 @@ static u64 fog_color(float dist,int r,int g,int b) {
 }
 static void scene_two(void) {
     /* Small map: load all 16 records once, never seek during walking. */
-    if(!map_loaded) load_map();
+    if(!map_attempted) load_map();
     u64 path=color(204,185,143);
     int visible[CHUNK_GRID][CHUNK_GRID]={0};
     for(int cx=0;cx<CHUNK_GRID;cx++) for(int cz=0;cz<CHUNK_GRID;cz++) {
