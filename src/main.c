@@ -30,6 +30,7 @@ static float px=0, pz=0, facing=1;
 static unsigned char padbuf[256] __attribute__((aligned(64)));
 static int padready=0, analog_requested=0, padstate=0, padreadok=0, pressed=0;
 static float traveled=0;
+static int analog_attempted=0;
 static int read_result=-1, sio_result=-1, padmod_result=-1, init_result=-1;
 static u64 color(int r,int g,int b) { return GS_SETREG_RGBAQ(r,g,b,0x80,0); }
 static P project(V v) {
@@ -109,7 +110,18 @@ static void input(void) {
     if(!padready) return;
     int state=padGetState(0,0);
     padstate=state;
+    if(state==PAD_STATE_DISCONN) analog_attempted=0;
     if(state!=PAD_STATE_STABLE && state!=PAD_STATE_FINDCTP1) return;
+    if(state==PAD_STATE_STABLE && !analog_attempted) {
+        int modes=padInfoMode(0,0,PAD_MODETABLE,-1);
+        for(int i=0;i<modes;i++) {
+            if(padInfoMode(0,0,PAD_MODETABLE,i)==PAD_TYPE_DUALSHOCK) {
+                padSetMainMode(0,0,PAD_MMODE_DUALSHOCK,PAD_MMODE_UNLOCK);
+                break;
+            }
+        }
+        analog_attempted=1;
+    }
     /* Read digital input first; do not block on analog mode negotiation. */
     memset(&s,0,sizeof(s));
     read_result=padRead(0,0,&s);
