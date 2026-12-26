@@ -9,7 +9,7 @@ if not features.check_feature("raqm"):
 font_path = subprocess.check_output(
     ["fc-match", "-f", "%{file}", "Garuda:lang=th"], text=True
 ).strip()
-font = ImageFont.truetype(font_path, 22, layout_engine=ImageFont.Layout.RAQM)
+font = ImageFont.truetype(font_path, 14, layout_engine=ImageFont.Layout.RAQM)
 
 dialogue = json.loads(Path("data/dialogue.json").read_text(encoding="utf-8"))
 missions = json.loads(Path("data/missions.json").read_text(encoding="utf-8"))
