@@ -268,9 +268,9 @@ static void npc_schedule_update(void) {
 static void quest_target(int i,float *x,float *z) {
     static const float ox[8]={2.5f,-2.5f,0,0,1.8f,-1.8f,1.8f,-1.8f};
     static const float oz[8]={0,0,2.5f,-2.5f,1.8f,1.8f,-1.8f,-1.8f};
-    *x=story_npcs[i].x+ox[0]; *z=story_npcs[i].z+oz[0];
+    *x=npc_world_x[i]+ox[0]; *z=npc_world_z[i]+oz[0];
     for(int k=0;k<8;k++) {
-        float tx=story_npcs[i].x+ox[k], tz=story_npcs[i].z+oz[k];
+        float tx=npc_world_x[i]+ox[k], tz=npc_world_z[i]+oz[k];
         if(!blocked(tx,tz)) { *x=tx; *z=tz; return; }
     }
 }
@@ -283,7 +283,7 @@ static int camera_find_target(float *tx,float *tz) {
     }
     if(level>=2 && !mission_done) { *tx=0.0f; *tz=-8.0f; return 100+level; }
     for(int i=0;i<8;i++) if(story_npcs[i].map_id==level) {
-        *tx=story_npcs[i].x; *tz=story_npcs[i].z; return i;
+        *tx=npc_world_x[i]; *tz=npc_world_z[i]; return i;
     }
     *tx=0.0f; *tz=-6.0f; return -1;
 }
@@ -336,11 +336,11 @@ static void camera_hud(void) {
 static void quest_point(int i,int slot,float *x,float *z) {
     static const float ox[3]={2.5f,-2.5f,0.0f};
     static const float oz[3]={0.0f,0.0f,2.5f};
-    *x=story_npcs[i].x+ox[slot%3];
-    *z=story_npcs[i].z+oz[slot%3];
+    *x=npc_world_x[i]+ox[slot%3];
+    *z=npc_world_z[i]+oz[slot%3];
 }
 static int quest_photo_facing(int i) {
-    float dx=story_npcs[i].x-px, dz=story_npcs[i].z-pz;
+    float dx=npc_world_x[i]-px, dz=npc_world_z[i]-pz;
     float len=sqrtf(dx*dx+dz*dz);
     if(len<0.01f) return 0;
     static const float fx[4]={1.0f,-1.0f,-1.0f,1.0f};
@@ -351,7 +351,7 @@ static void npc_update(void) {
     near_npc=-1; near_quest=-1; near_quest_slot=-1;
     for(int i=0;i<8;i++) {
         if(story_npcs[i].map_id!=level) continue;
-        float dx=px-story_npcs[i].x, dz=pz-story_npcs[i].z;
+        float dx=px-npc_world_x[i], dz=pz-npc_world_z[i];
         if(dx*dx+dz*dz<2.0f) near_npc=i;
         if(quest_status[i]==1) {
             int type=side_quests[i].type;
@@ -371,7 +371,7 @@ static void npc_update(void) {
                     dx=px-qx; dz=pz-qz;
                     if(dx*dx+dz*dz<1.0f) { near_quest=i; near_quest_slot=0; }
                 } else {
-                    dx=px-story_npcs[i].x; dz=pz-story_npcs[i].z;
+                    dx=px-npc_world_x[i]; dz=pz-npc_world_z[i];
                     if(dx*dx+dz*dz<1.0f) { near_quest=i; near_quest_slot=1; }
                 }
             }
@@ -398,7 +398,7 @@ static void quest_marker_draw(void) {
             }
         }
         if(type==2 && quest_carry[i]) {
-            P p=project(v(story_npcs[i].x,1.5f,story_npcs[i].z));
+            P p=project(v(npc_world_x[i],1.5f,npc_world_z[i]));
             gsKit_prim_sprite(gs,p.x-6,p.y-6,p.x+6,p.y+6,1,color(100,235,150));
         }
         break;
@@ -580,7 +580,7 @@ static void scene_two(void) {
 #endif
     count=0;
     for(int i=0;i<8;i++)
-        if(story_npcs[i].map_id==level) add(story_npcs[i].x,story_npcs[i].z,9+i);
+        if(story_npcs[i].map_id==level) add(npc_world_x[i],npc_world_z[i],9+i);
     for(int i=0;i<CHUNK_CACHE;i++) {
         Chunk *c=&cache[i];
         if(!c->valid || !visible[c->cx][c->cz]) continue;
@@ -639,7 +639,7 @@ static void scene(void) {
     }
     add(-2,7,2);
     for(int i=0;i<8;i++)
-        if(story_npcs[i].map_id==1) add(story_npcs[i].x,story_npcs[i].z,9+i);
+        if(story_npcs[i].map_id==1) add(npc_world_x[i],npc_world_z[i],9+i);
     for(int i=0;i<3;i++) if(!collected[i]) add(item_x[i],item_z[i],3+i);
     add(px,pz,0);
     for(int i=1;i<count;i++) {
@@ -823,7 +823,6 @@ static void journal_hud(void) {
         fps_digit(150,365,album_last_score/100,color(255,220,130));
         fps_digit(164,365,(album_last_score/10)%10,color(255,220,130));
         fps_digit(178,365,album_last_score%10,color(255,220,130));
-        dialogue_text(ending_choice_text[0],205,390,color(150,190,220));
     } else if(journal==5) {
         for(int i=0;i<8;i++) {
             int y=125+i*30;
