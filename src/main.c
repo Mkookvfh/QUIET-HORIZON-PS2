@@ -70,6 +70,9 @@ static int padready=0, analog_requested=0, padstate=0, padreadok=0, pressed=0;
 static float traveled=0, footstep_distance=0;
 static int near_door=0, door_open=0, action_pressed=0;
 static int level=1;
+static int camera_mode=0, camera_target_id=-1, camera_score=0;
+static int album_count=0, album_last_score=0, album_last_target=-1;
+static float camera_zoom=1.0f;
 static int arrival_frames=0;
 static int journal=0, mission_index=0, photo_taken=0, delivered=0, notice=0, notice_frames=0;
 static int mc_ready=0, flash_frames=0;
@@ -164,6 +167,16 @@ static void fps_hud(void) {
 }
 static P project(V v) {
     float x=v.x-px, z=v.z-pz;
+    if(camera_mode) {
+        static const float fx[4]={.7071f,-.7071f,-.7071f,.7071f};
+        static const float fz[4]={.7071f,.7071f,-.7071f,-.7071f};
+        float depth=x*fx[facing]+z*fz[facing];
+        float side=x*fz[facing]-z*fx[facing];
+        if(depth<.35f) { P hidden={-10000.0f,-10000.0f}; return hidden; }
+        float scale=105.0f/(depth+1.2f);
+        P p={320.0f+side*scale,205.0f+(depth-3.5f)*13.0f-(v.y-1.2f)*scale};
+        return p;
+    }
     P p={320+(x-z)*24, 282+(x+z)*12-v.y*34};
     return p;
 }
@@ -238,6 +251,65 @@ static void quest_target(int i,float *x,float *z) {
         float tx=story_npcs[i].x+ox[k], tz=story_npcs[i].z+oz[k];
         if(!blocked(tx,tz)) { *x=tx; *z=tz; return; }
     }
+}
+static int camera_find_target(float *tx,float *tz) {
+    for(int i=0;i<8;i++) {
+        if(story_npcs[i].map_id==level && quest_status[i]==1 &&
+           side_quests[i].type==1 && !quest_photo[i]) {
+            quest_target(i,tx,tz); return i;
+        }
+    }
+    if(level>=2 && !mission_done) { *tx=0.0f; *tz=-8.0f; return 100+level; }
+    for(int i=0;i<8;i++) if(story_npcs[i].map_id==level) {
+        *tx=story_npcs[i].x; *tz=story_npcs[i].z; return i;
+    }
+    *tx=0.0f; *tz=-6.0f; return -1;
+}
+static int camera_measure(void) {
+    float tx,tz;
+    camera_target_id=camera_find_target(&tx,&tz);
+    if(camera_target_id<0) return 0;
+    float dx=tx-px, dz=tz-pz;
+    static const float fx[4]={.7071f,-.7071f,-.7071f,.7071f};
+    static const float fz[4]={.7071f,.7071f,-.7071f,-.7071f};
+    float depth=dx*fx[facing]+dz*fz[facing];
+    float side=dx*fz[facing]-dz*fx[facing];
+    float dist=sqrtf(dx*dx+dz*dz);
+    float half_frame=depth*(.48f/camera_zoom);
+    if(depth<1.0f || dist>13.0f || dist<1.4f || fabsf(side)>half_frame) return 0;
+    float center=1.0f-fabsf(side)/half_frame;
+    float distance_fit=1.0f-fabsf(dist-5.5f)/7.0f;
+    int score=(int)(center*65.0f+distance_fit*35.0f);
+    if(score<0) score=0; if(score>100) score=100;
+    return score;
+}
+static void camera_hud(void) {
+    if(!camera_mode) return;
+    int score=camera_measure();
+    int valid=score>=55;
+    u64 frame=valid ? color(90,235,145) : color(245,205,95);
+    /* Viewfinder uses GS primitives only: no render target or extra texture VRAM. */
+    gsKit_prim_sprite(gs,42,42,598,46,1,color(20,28,34));
+    gsKit_prim_sprite(gs,42,434,598,438,1,color(20,28,34));
+    gsKit_prim_sprite(gs,42,42,46,438,1,color(20,28,34));
+    gsKit_prim_sprite(gs,594,42,598,438,1,color(20,28,34));
+    gsKit_prim_sprite(gs,304,232,336,236,1,frame);
+    gsKit_prim_sprite(gs,318,218,322,250,1,frame);
+    gsKit_prim_sprite(gs,280,195,360,199,1,frame);
+    gsKit_prim_sprite(gs,280,195,284,215,1,frame);
+    gsKit_prim_sprite(gs,356,195,360,215,1,frame);
+    gsKit_prim_sprite(gs,280,270,360,274,1,frame);
+    gsKit_prim_sprite(gs,280,254,284,274,1,frame);
+    gsKit_prim_sprite(gs,356,254,360,274,1,frame);
+    gsKit_prim_sprite(gs,54,56,150,84,1,color(22,34,42));
+    fps_digit(62,64,score/100,color(255,220,130));
+    fps_digit(76,64,(score/10)%10,color(255,220,130));
+    fps_digit(90,64,score%10,color(255,220,130));
+    gsKit_prim_sprite(gs,490,56,580,84,1,color(22,34,42));
+    fps_digit(510,64,(int)camera_zoom,color(120,220,255));
+    fps_digit(528,64,album_count%10,color(120,235,160));
+    gsKit_prim_sprite(gs,210,444,430,470,1,color(22,34,42));
+    gsKit_prim_sprite(gs,valid ? 245:225,451,valid ? 395:415,463,1,frame);
 }
 static void quest_point(int i,int slot,float *x,float *z) {
     static const float ox[3]={2.5f,-2.5f,0.0f};
@@ -701,6 +773,13 @@ static void journal_hud(void) {
                 quest_status[i]==2 ? color(70,195,110) :
                 quest_status[i]==1 ? gold : color(75,85,95));
         }
+        /* Compact photo album summary; saved as lightweight metadata, not VRAM images. */
+        gsKit_prim_sprite(gs,82,365,558,378,1,color(65,82,92));
+        fps_digit(96,365,album_count/10,color(120,235,160));
+        fps_digit(110,365,album_count%10,color(120,235,160));
+        fps_digit(150,365,album_last_score/100,color(255,220,130));
+        fps_digit(164,365,(album_last_score/10)%10,color(255,220,130));
+        fps_digit(178,365,album_last_score%10,color(255,220,130));
     }
     dialogue_text(UI_TEXT_START+9,85,385,white);
 }
@@ -733,6 +812,28 @@ static void input(void) {
     action_pressed=(b & PAD_CROSS) && !(previous_buttons & PAD_CROSS);
     unsigned int just=b & ~previous_buttons;
     previous_buttons=b;
+    if(camera_mode) {
+        if(just & PAD_CIRCLE) { camera_mode=0; return; }
+        if(just & PAD_L1) { camera_zoom-=.25f; if(camera_zoom<1.0f) camera_zoom=1.0f; }
+        if(just & PAD_R1) { camera_zoom+=.25f; if(camera_zoom>3.0f) camera_zoom=3.0f; }
+        if(just & PAD_CROSS) {
+            int score=camera_measure();
+            if(score>=55 && album_count<99) {
+                album_count++; album_last_score=score; album_last_target=camera_target_id;
+                if(camera_target_id>=0 && camera_target_id<8 &&
+                   side_quests[camera_target_id].type==1) {
+                    quest_photo[camera_target_id]=1;
+                    quest_progress[camera_target_id]=1;
+                    notify(3);
+                } else if(camera_target_id>=102 && level==2) {
+                    photo_taken=1; mission_done=1;
+                }
+                flash_frames=5;
+            } else notify(7);
+        }
+        return;
+    }
+    if(just & PAD_R2) { camera_mode=1; camera_zoom=1.0f; journal=0; camera_measure(); return; }
     if(just & PAD_START) { journal=journal ? 0 : 1; return; }
     if(just & PAD_TRIANGLE) { journal=journal==2 ? 0 : 2; return; }
     if(just & PAD_SQUARE) { journal=journal==3 ? 0 : 3; return; }
@@ -873,6 +974,7 @@ int main(void) {
         sky();
         scene();
         quest_marker_draw();
+        camera_hud();
         /* Debug HUD: red = no pad, yellow = waiting, green = readable;
            white = movement input, blue bar = accumulated movement. */
         u64 status= !padready ? color(220,50,50) :
