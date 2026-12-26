@@ -18,10 +18,7 @@ static ee_thread_t audio_thread_info;
 static unsigned char audio_stack[AUDIO_STACK] __attribute__((aligned(16)));
 static volatile int audio_running=0;
 static volatile int requested_zone=0;
-static volatile int requested_surface=AUDIO_SURFACE_GRASS;
-static volatile int step_pending=0;
 static volatile int world_day=1;
-static volatile float world_x=0.0f, world_z=0.0f, world_light=1.0f;
 static int audio_thread_id=-1;
 static int audio_ready=0;
 
@@ -38,7 +35,8 @@ static unsigned int noise_seed=0x13579bdu;
 static unsigned int animal_clock=0;
 static int animal_left=0, animal_kind=0;
 static float animal_phase=0.0f;
-static int step_left=0, step_kind=0;
+static volatile int step_left=0;
+static volatile int step_kind=0;
 static float step_phase=0.0f;
 static unsigned int music_sample=0;
 static unsigned int fade_pos=MUSIC_FADE_SAMPLES;
@@ -158,15 +156,15 @@ static void audio_worker(void *arg) {
         int has_new=read_music(music_next,new_pcm);
         for(int i=0;i<AUDIO_CHUNK;i++) {
             int music=0;
-            if(music_current || music_next) {
-                int oldv=has_old ? ((int)old_pcm[i]-128) : 0;
-                int newv=has_new ? ((int)new_pcm[i]-128) : 0;
+            if(next_zone>=0) {
+                int oldv=music_current ? (has_old ? (int)old_pcm[i]-128 : 0) : synth_music(current_zone,music_sample);
+                int newv=music_next ? (has_new ? (int)new_pcm[i]-128 : 0) : synth_music(next_zone,music_sample);
                 int fade=fade_pos>=MUSIC_FADE_SAMPLES ? 32767 :
                          (int)(fade_pos*32767u/MUSIC_FADE_SAMPLES);
                 music=(oldv*(32767-fade)+newv*fade)>>15;
                 if(fade_pos<MUSIC_FADE_SAMPLES) ++fade_pos;
             } else {
-                music=synth_music(zone,music_sample);
+                music=music_current ? (has_old ? (int)old_pcm[i]-128 : 0) : synth_music(zone,music_sample);
             }
             int mix=music+ambient_sample(zone);
             out[i]=(unsigned char)(128+clamp_sample(mix));
@@ -222,11 +220,10 @@ void audio_set_world(int level,float x,float z,float daylight) {
     else if(level==4) zone=3;
     else if(level>=5) zone=4;
     requested_zone=zone;
-    world_x=x; world_z=z; world_light=daylight;
+    (void)x; (void)z;
     world_day=daylight>.52f;
 }
 void audio_footstep(int surface) {
-    requested_surface=surface;
     step_kind=surface;
     step_left=4200;
 }
