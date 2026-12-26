@@ -32,6 +32,8 @@ static float walk_phase=0, idle_phase=0;
 static unsigned char padbuf[256] __attribute__((aligned(64)));
 static int padready=0, analog_requested=0, padstate=0, padreadok=0, pressed=0;
 static float traveled=0;
+static int near_door=0, door_open=0, action_pressed=0;
+static unsigned int previous_buttons=0;
 static int analog_attempted=0;
 static int read_result=-1, sio_result=-1, padmod_result=-1, init_result=-1;
 static u64 color(int r,int g,int b) { return GS_SETREG_RGBAQ(r,g,b,0x80,0); }
@@ -91,6 +93,21 @@ static void character(float x,float z) {
     cube(x+f*.25f,.98f+bob,z+g*.25f,.12f,.10f,.12f,
          color(246,204,157),color(192,146,106),color(227,176,130));
 }
+/* Collision geometry matches the visible scene. */
+static int blocked(float x,float z) {
+    const float radius=.28f;
+    if(fabsf(x+2)<1+radius && fabsf(z-7)<1+radius) return 1;
+    for(int i=-5;i<=5;i++) {
+        float tz=i*2.5f, tx=4+(i*i%3);
+        if(fabsf(z-tz)<.16f+radius &&
+           (fabsf(x-tx)<.16f+radius || fabsf(x+tx)<.16f+radius)) return 1;
+    }
+    return 0;
+}
+static int at_door(float x,float z) {
+    float dx=x+2, dz=z-8.35f;
+    return dx*dx+dz*dz < 1.25f*1.25f;
+}
 static Object objects[64]; static int count;
 static void add(float x,float z,int type) { objects[count++]=(Object){x,z,type}; }
 static void ground_tile(float x,float z) {
@@ -129,7 +146,7 @@ static void scene(void) {
         } else if(objects[i].type==2) {
             cube(x,0,z,2,1.5f,2,color(238,205,154),color(181,144,104),color(221,179,129));
             pyramid(x,1.5f,z,2.5f,1,color(151,74,53),color(195,99,66));
-            cube(x,0,z+1.02f,.55f,1,.06f,color(107,76,54),color(90,60,43),color(116,80,51));
+            cube(x,0,z+1.02f,.55f,1,.06f,door_open ? color(44,38,32) : color(107,76,54),color(90,60,43),door_open ? color(44,38,32) : color(116,80,51));
         } else {
             character(x,z);
         }
@@ -138,11 +155,11 @@ static void scene(void) {
 static void input(void) {
     struct padButtonStatus s;
     moving=0; idle_phase+=.045f;
-    padreadok=0; pressed=0; read_result=-1;
+    padreadok=0; pressed=0; action_pressed=0; read_result=-1;
     if(!padready) return;
     int state=padGetState(0,0);
     padstate=state;
-    if(state==PAD_STATE_DISCONN) analog_attempted=0;
+    if(state==PAD_STATE_DISCONN) { analog_attempted=0; previous_buttons=0; }
     if(state!=PAD_STATE_STABLE && state!=PAD_STATE_FINDCTP1) return;
     if(state==PAD_STATE_STABLE && !analog_attempted) {
         int modes=padInfoMode(0,0,PAD_MODETABLE,-1);
@@ -160,6 +177,8 @@ static void input(void) {
     if(read_result<=0) return;
     padreadok=1;
     unsigned int b=0xffff ^ s.btns;
+    action_pressed=(b & PAD_CROSS) && !(previous_buttons & PAD_CROSS);
+    previous_buttons=b;
     pressed=(b & (PAD_UP|PAD_DOWN|PAD_LEFT|PAD_RIGHT)) != 0;
     float dx=0,dz=0;
     if(b & PAD_UP) { dx-=1; dz-=1; }
@@ -176,11 +195,17 @@ static void input(void) {
         float screen_x=dx-dz, screen_y=dx+dz;
         if(fabsf(screen_x)>fabsf(screen_y)) facing=screen_x>0 ? 3 : 1;
         else facing=screen_y>0 ? 0 : 2;
-        px+=dx/len*.07f; pz+=dz/len*.07f;
-        traveled+=.07f; if(traveled>10) traveled=0;
+        float oldx=px, oldz=pz;
+        float nx=px+dx/len*.07f, nz=pz+dz/len*.07f;
+        if(!blocked(nx,pz)) px=nx;
+        if(!blocked(px,nz)) pz=nz;
+        moving=(px!=oldx || pz!=oldz);
+        traveled+=sqrtf((px-oldx)*(px-oldx)+(pz-oldz)*(pz-oldz)); if(traveled>10) traveled=0;
         if(px>12) px=12; if(px< -12) px=-12;
         if(pz>12) pz=12; if(pz< -12) pz=-12;
     }
+    near_door=at_door(px,pz);
+    if(near_door && action_pressed) door_open=!door_open;
 }
 int main(void) {
     SifInitRpc(0);
@@ -220,6 +245,21 @@ int main(void) {
         gsKit_prim_sprite(gs,12,104,26,118,1,sio_result>=0 ? color(50,210,90) : color(220,50,50));
         gsKit_prim_sprite(gs,30,104,44,118,1,padmod_result>=0 ? color(50,210,90) : color(220,50,50));
         gsKit_prim_sprite(gs,48,104,62,118,1,init_result>0 ? color(50,210,90) : color(220,50,50));
+        /* Door interaction HUD: white cross button and proximity indicator. */
+        if(near_door) {
+            gsKit_prim_sprite(gs,225,400,415,442,1,color(35,45,54));
+            gsKit_prim_sprite(gs,237,407,267,435,1,color(75,145,225));
+            u64 white=color(255,255,255);
+            gsKit_prim_sprite(gs,243,413,247,417,1,white);
+            gsKit_prim_sprite(gs,247,417,251,421,1,white);
+            gsKit_prim_sprite(gs,251,421,255,425,1,white);
+            gsKit_prim_sprite(gs,255,425,259,429,1,white);
+            gsKit_prim_sprite(gs,255,413,259,417,1,white);
+            gsKit_prim_sprite(gs,251,417,255,421,1,white);
+            gsKit_prim_sprite(gs,247,421,251,425,1,white);
+            gsKit_prim_sprite(gs,243,425,247,429,1,white);
+            gsKit_prim_sprite(gs,282,411,397,431,1,door_open ? color(70,195,110) : color(220,170,80));
+        }
         gsKit_queue_exec(gs); gsKit_sync_flip(gs);
     }
     return 0;
